@@ -3,6 +3,7 @@
 // delivery calendar. Tabs: Activas · Agenda y rutas · Mes actual · Mes próximo · Regencias · Archivadas.
 // Same architecture as the Cognose calendar: single store → views that only render → shared dialogs.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { openNotes } from './ui/Notes';
 import { useAppData, isReady, Undo, mutate, reload } from './lib/store';
 import type { Project, Status } from './lib/types';
 import { isActiveProject, isFinished } from './lib/types';
@@ -11,7 +12,7 @@ import { reportTasks, REPORT_LABEL, completeIn, nextDue, upcomingRegencias, summ
 import { matches } from './lib/search';
 import { addDays, monthKeyOf, monthNameOf, shortDate, todayISO } from './lib/dates';
 import { SettingsPanel, applyAppearance, toggleSettings } from './ui/Settings';
-import { Ic, Popover, ModalHost, ToastHost, hasModal, toast } from './ui/core';
+import { Ic, Popover, ModalHost, ToastHost, hasModal, toast, alertBox } from './ui/core';
 import { openEditor } from './ui/ProjectEditor';
 import { openImport, pausedImport } from './ui/Import';
 import { RowHeader, ProjectRow, type Mode } from './ui/ProjectRow';
@@ -37,6 +38,13 @@ const SORTS: { id: SortOrder; label: string }[] = [
 type StatusFilter = 'all' | Status | 'overdue' | 'nodate';
 
 const LS_VIEW = 'bt_vista';
+
+/** «?»: the keyboard shortcuts, in one small window. */
+function showShortcuts() {
+  const keys: [string, string][] = [['1 · 2 · 3 · 4', 'Tareas · Proyectos · Rutas · Archivadas'], ['1 – 5 (dentro de un proyecto)', 'Entregas · Línea de tiempo · SETENA · Notas · Ubicación'], ['/  o  Ctrl+F', 'Buscar un proyecto'], ['N', 'Nueva bitácora'],
+    ['I', 'Descargar / importar de SETENA'], ['E', 'Informe de estado'], ['R', 'Revisión general'], [',', 'Ajustes'], ['Ctrl+Z', 'Deshacer lo último'], ['Esc', 'Cerrar una ventana o salir de un campo'], ['?', 'Esta lista']];
+  alertBox('Atajos de teclado', <table className="keys-table"><tbody>{keys.map(([k, t]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{t}</td></tr>)}</tbody></table>, '⌨️');
+}
 
 export default function App() {
   const d = useAppData();
@@ -148,9 +156,11 @@ export default function App() {
       }
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'f') { ev.preventDefault(); searchRef.current?.focus(); return; }
       if (ev.ctrlKey || ev.metaKey || ev.altKey || hasModal() || document.querySelector('.tour')) return;
-      if ((ev.target as HTMLElement).closest('input, textarea, select, [contenteditable]')) { if (ev.key === 'Escape') (ev.target as HTMLElement).blur(); return; }
+      // typing in a field: keys are text (a checkbox or a button doesn't count as typing)
+      if ((ev.target as HTMLElement).closest('input:not([type=checkbox]):not([type=radio]):not([type=button]), textarea, select, [contenteditable]')) { if (ev.key === 'Escape') (ev.target as HTMLElement).blur(); return; }
       const t = TABS.find(x => x.keyName === ev.key);
       if (t) { ev.preventDefault(); setView(t.id); return; }
+      if (ev.key === '?') { ev.preventDefault(); showShortcuts(); return; }
       const act: Record<string, () => void> = { n: () => openEditor(), i: () => openImport(), r: () => openReview(), e: () => openStatusReport(), '/': () => searchRef.current?.focus(), ',': toggleSettings };
       const fn = act[ev.key.toLowerCase()];
       if (fn) { ev.preventDefault(); fn(); }
@@ -232,6 +242,7 @@ export default function App() {
         {chip('new', 'Nuevas', r.new, 'status-new')}
         {chip('open', 'Abiertas', r.open, 'status-open')}
         {chip('closing', 'Sol. cierre', r.closing, 'status-closing')}
+        {r.resigning > 0 && chip('resigning', 'Sol. renuncia', r.resigning, 'status-resigning')}
         {r.resigned > 0 && chip('resigned', 'Renuncia', r.resigned, 'status-resigned')}
         <span className="grow" />
         <label className="sort-pick" title="Orden de la lista">↕️ <select value={sortOrder} onChange={e => pickSort(e.target.value as SortOrder)} aria-label="Ordenar">
@@ -285,9 +296,10 @@ export default function App() {
           {q && <button className="icon-btn sm" onClick={() => setQ('')} title="Limpiar"><Ic n="close" /></button>}</div>
         <div className="top-btns">
           {paused && <button className="btn paused" onClick={() => openImport()} title="Continuar importación"><Ic n="upload" /> Continuar <b>{paused.doneCount}/{paused.total}</b></button>}
-          <button className="btn" data-help-title="Informe de estado" data-help="Qué hay que hacer los próximos días y todo lo que quedó pendiente. Se puede copiar o guardar para imprimir." onClick={() => openStatusReport()} title="Informe de estado (E)">📊 Informe</button>
-          <button className="btn primary" data-tour="new" data-help-title="Nueva bitácora" data-help="Crea una bitácora a mano: número, nombre, fecha de apertura y estado. Las tareas se calculan solas." onClick={() => openEditor()} title="Nueva bitácora (N)"><Ic n="plus" /> Nueva</button>
-          <button className="btn" onClick={() => openPhone()} title="Usar en el celular por Wi-Fi">📱 Celular</button>
+          <button className="btn" data-help-title="Notas" data-help="Un bloc de notas para lo que no es de un proyecto. Se guarda solo." onClick={() => openNotes()} title="Notas generales">📝<span className="lbl"> Notas</span>{d.notes ? <i className="dot-has" /> : null}</button>
+          <button className="btn" data-help-title="Informe de estado" data-help="Qué hay que hacer los próximos días y todo lo que quedó pendiente. Se puede copiar o guardar para imprimir." onClick={() => openStatusReport()} title="Informe de estado (E)">📊<span className="lbl"> Informe</span></button>
+          <button className="btn primary" data-tour="new" data-help-title="Nueva bitácora" data-help="Crea una bitácora a mano: número, nombre, fecha de apertura y estado. Las tareas se calculan solas." onClick={() => openEditor()} title="Nueva bitácora (N)"><Ic n="plus" /><span className="lbl"> Nueva</span></button>
+          <button className="btn" onClick={() => openPhone()} title="Usar en el celular por Wi-Fi">📱<span className="lbl"> Celular</span></button>
           <button className="btn icon-only" data-tour="import" title="Más: importar PDF, exportar, resumen" onClick={e => setMenu(e.currentTarget)}>⋯</button>
           {menu && <Popover anchor={menu} onClose={() => setMenu(null)} width={230}><>
             <button className="pop-opt" onClick={() => { setMenu(null); backend.setenaOpen().catch(e => toast(String(e))); }}>📥 Descargar todo de SETENA</button>
@@ -300,7 +312,7 @@ export default function App() {
       </header>
 
       <div className="bar">
-        <div className="seg" role="tablist" data-tour="views" data-help-title="Pestañas" data-help="Activas: todos los proyectos, ordenados por fecha. Agenda y rutas: todo lo pendiente por fecha y las salidas con proyectos cercanos. Mes actual / próximo: los Informes Regenciales de ese mes. Regencias: las semestrales por vencer. Archivadas: proyectos cerrados. Atajos 1–6.">
+        <div className="seg" role="tablist" data-tour="views" data-help-title="Pestañas" data-help="Tareas: lo que hay que hacer (esta semana, atrasado, próximos 30 días). Proyectos: todos, uno por fila. Rutas: el plan de visitas de la semana. Archivadas: proyectos cerrados. Teclas 1–4 para cambiar de pestaña; ? muestra todos los atajos.">
           {TABS.map(t => (
             <button key={t.id} role="tab" aria-selected={!searching && view === t.id} className={!searching && view === t.id ? 'on' : ''} onClick={() => setView(t.id)} title={`${t.txt} (${t.keyName})`}>
               {t.txt}

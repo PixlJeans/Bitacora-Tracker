@@ -165,6 +165,12 @@ function RouteCard({ r, home, back, mode, mon }: { r: Route; home: Point | null;
     markStep(s.b.id, t.key, 'visit', t.date <= today ? t.date : today);
     toast(`✓ ${s.b.code}: inspección hecha`, true);
   };
+  // the whole route was done: every stop's inspection, on that day (or today, if the day hasn't come)
+  const allDone = () => {
+    const date = day <= today ? day : today;
+    for (const s of r.stops) markStep(s.b.id, s.tasks[0].key, 'visit', date);
+    toast(`✓ ${r.stops.length} inspección(es) hechas el ${longDate(date)}`, true);
+  };
   const legKm = (i: number) => i === 0 ? (home ? distanceKm(home, pts[0]) : 0) : distanceKm(pts[i - 1], pts[i]);
 
   return (
@@ -182,6 +188,7 @@ function RouteCard({ r, home, back, mode, mon }: { r: Route; home: Point | null;
         </span>}
         {!r.later && parts.map((p, i) => <button key={i} className="btn sm primary" onClick={() => open(p, i)}>🗺️ {parts.length > 1 ? `Parte ${i + 1}` : 'Abrir en Google Maps'}</button>)}
         {order.length > 0 && <button className="btn sm" onClick={copy} title="Copiar la lista y el enlace">📋</button>}
+        {!r.later && r.stops.length > 1 && <button className="btn sm rt-alldone" onClick={allDone} title={`Marca la inspección de los ${r.stops.length} proyectos de esta ruta (se puede deshacer)`}>✓ Ruta hecha</button>}
       </div>
       <div className="rt-body">
         {order.length > 0 && <MiniMap pts={pts} home={home} back={back} />}

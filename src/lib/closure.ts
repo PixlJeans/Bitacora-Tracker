@@ -8,6 +8,7 @@
 // Steps 1 come from the project's PDFs (no guessing: a regencia PDF whose cover says Final / Consolidado). Steps 2
 // and 3 are checked by hand; step 2 is also set when SETENA itself closes the project (setenaImport).
 import type { Project, Closure, ClosureStep } from './types';
+import { docNameDiffers, nameWarning } from './docKind';
 
 export const CLOSURE_STEPS: { id: ClosureStep; name: string; icon: string }[] = [
   { id: 'letter', name: 'Informe final: elaboración', icon: '✉️' },
@@ -94,7 +95,11 @@ export function fileAlerts(projects: Project[]): FileAlert[] {
     if (b.archived) continue;
     for (const [name, x] of Object.entries(b.docs ?? {})) {
       if (x.kind === 'regencia' && x.misfiled && x.uploadedIn)
-        out.push({ b, date: fileDate(name), kind: 'misfiled', text: `La regencia${x.ira ? ' ' + x.ira : ''}${x.period ? ` (${x.period})` : ''} se subió en la bitácora de ${x.uploadedIn}, no en la de este proyecto` });
+      {
+        const other = docNameDiffers(b.name, x);
+        out.push({ b, date: fileDate(name), kind: 'misfiled', text: `La regencia${x.ira ? ' ' + x.ira : ''}${x.period ? ` (${x.period})` : ''} se subió en la bitácora de ${x.uploadedIn}, no en la de este proyecto: falta subirla en la suya`
+          + (other ? `. Ojo: ${nameWarning(b.name, other)}` : '') });
+      }
     }
     const rej = Object.entries(b.docs ?? {}).filter(([, x]) => x.closingRejected).map(([n]) => fileDate(n)).sort().pop();
     // not after the project was closed / a later closing step is known

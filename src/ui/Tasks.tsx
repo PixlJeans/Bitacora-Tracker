@@ -11,6 +11,8 @@ import { openEditor } from './ProjectEditor';
 import { daysText, daysUntil, FolderButton } from './Delivery';
 import { SetenaFeed } from './SetenaFeed';
 import { ClosureTasks, FileAlerts } from './Closure';
+import { fileAlerts } from '../lib/closure';
+import { appOnly } from '../lib/setenaMatch';
 
 const WEEKDAYS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 const SHOW_LATE = 12;
@@ -124,6 +126,9 @@ export function TasksView({ d }: { d: AppData }) {
   // one block per project (everything a site visit / a phone call settles at once), or one list by date
   const [grouped, setGrouped] = useState(() => { try { return localStorage.getItem('bt_tk_group') === '1'; } catch { return false; } });
   const toggleGroup = () => setGrouped(v => { try { localStorage.setItem('bt_tk_group', v ? '0' : '1'); } catch { /* */ } return !v; });
+  // the extras (SETENA panel, projects without opening date, warnings) stay folded behind «⚠️ Avisos»
+  const [showAlerts, setShowAlerts] = useState(() => { try { return localStorage.getItem('bt_tk_alerts') === '1'; } catch { return false; } });
+  const toggleAlerts = () => setShowAlerts(v => { try { localStorage.setItem('bt_tk_alerts', v ? '0' : '1'); } catch { /* */ } return !v; });
   const res = reportTasks(d, today, addDays(today, 30));
   const { noDate } = res;
   const overdue = res.overdue.filter(t => passes(filter, t)), upcoming = res.upcoming.filter(t => passes(filter, t));
@@ -152,13 +157,22 @@ export function TasksView({ d }: { d: AppData }) {
         const all = [...groups.values()], shownG = limit ? all.slice(0, Math.max(4, Math.round(limit / 2))) : all;
         return <>{shownG.map(g => {
           const first = 'reg' in g[0] ? g[0].reg[0] : g[0].t, b = first.b;
+          // one visit settles a month: its inspection and its bitácora (the oldest month that has both pending)
+          const monthly = g.flatMap(x => ('t' in x ? [x.t] : [])).filter(t => t.kind === 'inspection' || t.kind === 'bitacora');
+          const visitKey = monthly.map(t => t.key).find(k => monthly.some(t => t.key === k && t.kind === 'inspection') && monthly.some(t => t.key === k && t.kind === 'bitacora'));
+          const visit = visitKey ? monthly.filter(t => t.key === visitKey) : [];
           return (
             <div key={b.id} className="tk-group">
-              <button type="button" className="tk-gh" title="Abrir el proyecto" onClick={() => openEditor(getData().projects.find(x => x.id === b.id) ?? b)}>
-                <b className="mono">{b.code}</b> <span className="tk-gname">{b.name}</span>
-                <span className="grow" /><span className="tk-gn">{g.length} pendiente{g.length === 1 ? '' : 's'}</span>
-                <small className="muted">desde {shortDate(first.date)}{first.date.slice(0, 4) !== today.slice(0, 4) ? ` ${first.date.slice(2, 4)}` : ''}</small>
-              </button>
+              <div className="tk-gh-row">
+                <button type="button" className="tk-gh" title="Abrir el proyecto" onClick={() => openEditor(getData().projects.find(x => x.id === b.id) ?? b)}>
+                  <b className="mono">{b.code}</b> <span className="tk-gname">{b.name}</span>
+                  <span className="grow" /><span className="tk-gn">{g.length} pendiente{g.length === 1 ? '' : 's'}</span>
+                  <small className="muted">desde {shortDate(first.date)}{first.date.slice(0, 4) !== today.slice(0, 4) ? ` ${first.date.slice(2, 4)}` : ''}</small>
+                </button>
+                {visit.length === 2 && <button type="button" className="btn sm tk-visit" title="Marca la inspección y el llenado de bitácora de ese mes"
+                  onClick={() => { for (const t of visit) markStep(b.id, t.key, t.step, t.date <= today ? t.date : today); toast(`✓ ${b.code}: inspección y bitácora de ${monthNameOf(visitKey!.slice(2))}`, true); }}>
+                  ✓ Visita de {monthNameOf(visitKey!.slice(2)).split(' ')[0]}</button>}
+              </div>
               {rows(g)}
             </div>
           );
@@ -168,8 +182,10 @@ export function TasksView({ d }: { d: AppData }) {
     </section>
   );
 
+  const alertCount = fileAlerts(d.projects).length + d.projects.filter(b => !b.archived && appOnly(b).length).length + noDate.length;
   return (
     <div className="tasks">
+      {showAlerts && <div className="tk-alerts">
       <SetenaFeed d={d} />
       {/* v56: no «mark everything as done» here: the app follows SETENA, and a bulk check made history SETENA doesn't have */}
       {noDate.length > 0 && (
@@ -181,6 +197,8 @@ export function TasksView({ d }: { d: AppData }) {
               : ' · ponla en ✏️ Editar datos, o se toma de la primera anotación en SETENA.'}
           </span></div>
       )}
+      <FileAlerts d={d} />
+      </div>}
       {/* a bar that stays on top: jump to each list, and show only one kind of task */}
       <div className="tk-bar">
         <nav className="tk-jump" aria-label="Ir a">
@@ -189,12 +207,13 @@ export function TasksView({ d }: { d: AppData }) {
           <button type="button" className="tk-j later" onClick={() => jump('tk-later')}>🗓️ 30 días <b>{count(later)}</b></button>
         </nav>
         <span className="grow" />
+        <button type="button" className={`tk-j alerts ${showAlerts ? 'on' : ''}`} onClick={toggleAlerts}
+          title="SETENA, proyectos sin fecha y lo que hay que revisar">{showAlerts ? '▴ Ocultar avisos' : <>⚠️ Avisos {alertCount > 0 && <b>{alertCount}</b>}</>}</button>
         <label className="tk-groupt" title="Juntar las tareas de cada proyecto"><input type="checkbox" checked={grouped} onChange={toggleGroup} /> Por proyecto</label>
         <div className="tk-filter seg" role="group" aria-label="Mostrar">
           {FILTERS.map(f => <button type="button" key={f.id} className={filter === f.id ? 'on' : ''} title={f.title} aria-pressed={filter === f.id} onClick={() => pick(f.id)}>{f.label}</button>)}
         </div>
       </div>
-      {filter === 'all' && <FileAlerts d={d} />}
       {section('📅 Esta semana', 'week', week, filter === 'all' ? 'Nada para esta semana.' : 'Nada de esto para esta semana.')}
       {section('⚠️ Atrasadas', 'late', overdue, 'Nada atrasado. ✓', allLate ? undefined : SHOW_LATE)}
       {filter === 'all' && <ClosureTasks d={d} />}

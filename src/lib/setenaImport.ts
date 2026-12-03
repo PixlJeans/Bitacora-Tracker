@@ -73,8 +73,9 @@ export function applySetena(d: AppData, m: SetenaManifest, today = todayISO()) {
     } else {
       if (b.noOpeningDate && start) { b.openedOn = start; b.noOpeningDate = false; dates++; }
       const st = statusOf(sp);
-      // SETENA keeps saying «Abierta» after the regente resigned: Renuncia is ours and stays (unless SETENA closes it)
-      if (b.status !== st && !b.archived && !(b.status === 'resigned' && st !== 'finished')) {
+      // SETENA keeps saying «Abierta» after the regente resigned: Solicitud de Renuncia / Renuncia are ours and stay
+      // (unless SETENA closes it)
+      if (b.status !== st && !b.archived && !((b.status === 'resigned' || b.status === 'resigning') && st !== 'finished')) {
         // SETENA closed a project that was in Solicitud de Cierre: the closing was approved (the guarantee comes next)
         if (b.status === 'closing' && st === 'finished' && !b.closure?.approved) b.closure = { ...(b.closure ?? {}), approved: todayISO() };
         b.status = st; statuses++;
@@ -86,6 +87,10 @@ export function applySetena(d: AppData, m: SetenaManifest, today = todayISO()) {
     const approved = (m.requests ?? []).filter(r => r.code.trim().toUpperCase() === code && /aprobad/i.test(r.state))
       .map(r => /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(r.date)).filter(Boolean)
       .map(x => `${x![3]}-${x![2].padStart(2, '0')}-${x![1].padStart(2, '0')}`).sort();
+    // the page lists the regente (first participant) as «(Renuncia)»: SETENA accepted his resignation
+    if (!b.archived && (b.status === 'resigning' || b.status === 'open' || b.status === 'new') && /\(renuncia\)/i.test((sp.people ?? [])[0] ?? '')) {
+      b.status = 'resigned'; b.resignChecked = true; statuses++;
+    }
     b.setena = {
       avance: typeof sp.avance === 'number' ? sp.avance : null,
       lastEntry: events.length ? events[events.length - 1].date : null,

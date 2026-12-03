@@ -90,6 +90,14 @@ applySetena(back, { projects: [{ code: 'D1-0170-2020', name: 'CONDOMINIO VISTA D
 assert.equal(back.projects[0].status, 'resigned', 'SETENA still says «Abierta»: Renuncia stays');
 applySetena(back, { projects: [{ code: 'D1-0170-2020', name: 'CONDOMINIO VISTA DEL BOSQUE', status: 'Cerrada', closed: true, events: [] }] } as any, '2026-11-27');
 assert.equal(back.projects[0].status, 'finished', 'SETENA closes it: Terminada');
+// «Solicitud de Renuncia» (presented, waiting): SETENA's «Abierta» keeps it; the page listing him «(Renuncia)» = accepted
+const sr = normalize(JSON.parse(JSON.stringify(rz)));
+sr.projects[0].status = 'resigning';
+assert.equal(normalize(JSON.parse(JSON.stringify(sr))).projects[0].status, 'resigning', 'kept when saved');
+applySetena(sr, { projects: [{ code: 'D1-0170-2020', name: 'CONDOMINIO VISTA DEL BOSQUE', status: 'Abierta', closed: false, events: [], people: ['CARLOS ALBERTO JIMÉNEZ PÉREZ (Activo)'] }] } as any, '2026-12-03');
+assert.equal(sr.projects[0].status, 'resigning', 'still waiting for SETENA');
+applySetena(sr, { projects: [{ code: 'D1-0170-2020', name: 'CONDOMINIO VISTA DEL BOSQUE', status: 'Abierta', closed: false, events: [], people: ['CARLOS ALBERTO JIMÉNEZ PÉREZ (Renuncia)'] }] } as any, '2026-12-03');
+assert.equal(sr.projects[0].status, 'resigned', 'SETENA accepted it: Renuncia');
 // an entry that only mentions «renuncia» earlier, not the last one: no change
 const rz2 = normalize({ projects: [{ id: 'q', code: 'D1-0001-2021', name: 'Q', status: 'open', openedOn: '2021-01-01',
   deliveries: { 'm:2023-01': { files: [], notes: 'SETENA 10/01/2023: Se presenta nota de renuncia del maestro de obras' }, 'm:2023-05': { files: [], notes: 'SETENA 10/05/2023: Avance normal.' } } }] });

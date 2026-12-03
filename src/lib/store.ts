@@ -40,7 +40,7 @@ const pick = (o: any, key: string, legacy?: string) => (o?.[key] !== undefined ?
 const value = <T extends string>(v: any, allowed: readonly T[], legacy: Record<string, T>, fallback: T): T =>
   allowed.includes(v) ? v : legacy[v] ?? fallback;
 
-const LEGACY_STATUS: Record<string, Status> = { nueva: 'new', abierta: 'open', cierre: 'closing', renuncia: 'resigned', terminada: 'finished' };
+const LEGACY_STATUS: Record<string, Status> = { nueva: 'new', abierta: 'open', cierre: 'closing', 'solicitud de renuncia': 'resigning', renuncia: 'resigned', terminada: 'finished' };
 const LEGACY_ENTRY_TYPE: Record<string, EntryType> = { visita: 'visit', informe: 'regencia', observacion: 'observation', otro: 'other' };
 const LEGACY_FILE_TYPE: Record<string, Attachment['type']> = { foto: 'photo', otro: 'other' };
 const LEGACY_LABEL_ID: Record<string, string> = { pendiente: 'pending', urgente: 'pending', proceso: 'inProgress', listo: 'done' };
@@ -144,6 +144,7 @@ export function normalize(raw: any): AppData {
   const d = emptyData();
   if (!raw || typeof raw !== 'object') return d;
 
+  if (typeof raw.notes === 'string' && raw.notes) d.notes = raw.notes;
   // Settings (v1.5 and earlier: «ajustes» with Spanish keys)
   const s = pick(raw, 'settings', 'ajustes') || {};
   const theme = pick(s, 'theme', 'tema');
@@ -192,7 +193,7 @@ export function normalize(raw: any): AppData {
   const session = pick(raw, 'importSession', 'importacion');
   const rows: ImportRow[] = Array.isArray(pick(session, 'rows', 'filas')) ? pick(session, 'rows', 'filas').filter((f: any) => f).map((f: any): ImportRow => ({
     code: String(pick(f, 'code', 'numero') || ''), name: String(pick(f, 'name', 'nombre') || ''),
-    status: value(pick(f, 'status', 'estado'), ['open', 'new', 'closing', 'resigned', 'finished'] as const, LEGACY_STATUS, 'open'),
+    status: value(pick(f, 'status', 'estado'), ['open', 'new', 'closing', 'resigning', 'resigned', 'finished'] as const, LEGACY_STATUS, 'open'),
     openedOn: String(pick(f, 'openedOn', 'apertura') || ''), labelId: labelId(pick(f, 'labelId', 'etiquetaId')),
     doubts: Array.isArray(pick(f, 'doubts', 'dudas')) ? pick(f, 'doubts', 'dudas') : [],
     existingId: pick(f, 'existingId', 'existenteId') ?? null,
@@ -223,7 +224,7 @@ export function normalize(raw: any): AppData {
         id,
         code: String(pick(b, 'code', 'numero')).toUpperCase().trim(),
         name: String(pick(b, 'name', 'nombre') || '').trim() || 'PROYECTO SIN NOMBRE',
-        status: value(pick(b, 'status', 'estado'), ['open', 'new', 'closing', 'resigned', 'finished'] as const, LEGACY_STATUS, 'open'),
+        status: value(pick(b, 'status', 'estado'), ['open', 'new', 'closing', 'resigning', 'resigned', 'finished'] as const, LEGACY_STATUS, 'open'),
         labelId: labelId(pick(b, 'labelId', 'etiquetaId')),
         openedOn: isoDate(pick(b, 'openedOn', 'apertura')) || isoDate(b.fechaInicio) || todayISO(),   // v1 saved «fechaInicio»
         notes: String(pick(b, 'notes', 'notas') || ''),
@@ -678,4 +679,14 @@ export function archive(id: string, on = true) {
     b.archivedOn = on ? todayISO() : null;
     if (on) d.snoozed = d.snoozed.filter(p => p.ref !== id);
   });
+}
+
+/** Saves the general notes (home screen) — at once, without an undo step for every letter. */
+export function setGeneralNotes(text: string) {
+  mutate(d => { d.notes = text; }, { undo: false });
+}
+
+/** Saves a project's general notes (not tied to a month) — at once. */
+export function setProjectNotes(id: string, text: string) {
+  mutate(d => { const b = d.projects.find(x => x.id === id); if (b) b.notes = text; }, { undo: false });
 }

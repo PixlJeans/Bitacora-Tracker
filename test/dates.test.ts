@@ -1,4 +1,5 @@
 // The project's dates as a list (v69): each regencia with its real dates; pending ones with their due date.
+import { docNameDiffers } from '../src/lib/docKind';
 import assert from 'node:assert';
 import { normalize, replaceAll, getData } from '../src/lib/store';
 import { regenciaRows, monthRows, nextDates } from '../src/lib/projectDates';
@@ -17,7 +18,8 @@ const d = normalize({ projects: [{
   },
   docs: {
     '2025-12-15_aaaa1111.pdf': { kind: 'regencia', ira: 'IRA-I-2025', period: 'Noviembre - Diciembre del 2025', clientSigned: '2025-12-11', placed: true },
-    '2026-07-23_68abcf2c.pdf': { kind: 'regencia', ira: 'IRA-I-2026', period: 'Enero - Junio 2026', uploadedIn: 'D1-0211-2023', misfiled: true, placed: true }
+    '2026-07-23_68abcf2c.pdf': { kind: 'regencia', ira: 'IRA-I-2026', period: 'Enero - Junio 2026', uploadedIn: 'D1-0211-2023', misfiled: true, placed: true,
+      project: 'CONDOMINIO COLINAS DEL ESTE', clientSigned: '2026-07-06' }
   }
 }] });
 const b = d.projects[0];
@@ -44,5 +46,15 @@ replaceAll(d);
 await scanFolders(true);
 const e = getData().projects[0].deliveries!['r:2026-05-14'];
 assert.equal(e.letter, null); assert.equal(e.signed ?? null, null);
+// next scan: the regencia uploaded in D1-0211's bitácora by mistake WAS written and signed (its PDF says so), but
+// «Subir a SETENA» stays pending until it is in its own bitácora
+await scanFolders(true);
+const e2 = getData().projects[0].deliveries!['r:2026-05-14'];
+assert.deepEqual([e2.letter, e2.signed, e2.uploaded ?? null], ['2026-07-06', '2026-07-06', null]);
+// its cover says another name: SETENA's name stays, and the warning says to use it
+assert.equal(getData().projects[0].name, 'CERRITOS');
+assert.match(regenciaRows(getData().projects[0], today)[2].note!, /el informe dice «CONDOMINIO COLINAS DEL ESTE», pero en SETENA el proyecto es «CERRITOS»/);
+assert.equal(docNameDiffers('CONDOMINIO LOS CERRITOS', { project: 'Condominio Los Cerritos' }), null, 'same name, other case/accents: fine');
+assert.equal(docNameDiffers('CONDOMINIO LOS CERRITOS', { project: 'CONDOMINIO COLINAS DEL ESTE' }), 'CONDOMINIO COLINAS DEL ESTE');
 console.log('dates OK');
 process.exit(0);

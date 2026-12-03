@@ -3,7 +3,7 @@
 // the tasks done (with their dates), the SETENA documents read by the scanner (project.docs) and the photos of
 // each month. Nothing is guessed: a task ticked without a recorded date is marked `exact: false`.
 import type { Project } from './types';
-import { KIND_NAME } from './docKind';
+import { KIND_NAME, docNameDiffers } from './docKind';
 import { daysInMonth, shortDate } from './dates';
 
 export type TlKind = 'setena' | 'visit' | 'bitacora' | 'regencia' | 'receipt' | 'doc' | 'start';
@@ -69,7 +69,9 @@ export function timelineOf(b: Project): TlItem[] {
       : info.kind === 'receipt' ? `Nota de recibido${info.number ? ' ' + info.number : ''}`
       : info.kind === 'guarantee' ? `🛡️ Garantía ambiental${info.validTo ? ` (vigencia hasta ${shortDate(info.validTo)} ${info.validTo.slice(2, 4)})` : ''}`
       : info.closingRejected ? '⚠️ SETENA no aceptó la solicitud de cierre' : `Documento: ${KIND_NAME[info.kind]}`;
-    out.push({ date, kind, title, text: info.period ? `Periodo ${info.period}` : undefined, tag: info.ocr ? 'escaneado' : 'PDF', exact: true });
+    const other = info.kind === 'regencia' ? docNameDiffers(b.name, info) : null;
+    const text = [info.period ? `Periodo ${info.period}` : '', other ? `⚠️ el informe dice «${other}» (en SETENA: «${b.name}»)` : ''].filter(Boolean).join(' · ');
+    out.push({ date, kind, title, text: text || undefined, tag: info.ocr ? 'escaneado' : 'PDF', exact: true });
     // the client's digital signature inside the regencia (they sign it, then it is sent to SETENA)
     if (info.kind === 'regencia' && info.clientSigned)
       out.push({ date: info.clientSigned, kind: 'regencia', title: `🖊️ Firmada por el cliente${info.clientName ? ` (${info.clientName})` : ''}`, tag: 'firma digital', exact: true });
@@ -130,7 +132,7 @@ function dedupe(items: TlItem[]): TlItem[] {
 }
 
 /** Open / new project whose LAST SETENA entry says the regente resigned («Se presenta nota de Renuncia»), not
- *  turned into «Renuncia» before. Content rule only. */
+ *  turned into «Solicitud de Renuncia» before. Content rule only. */
 export function resignedInSetena(b: Project): boolean {
   if (b.archived || b.resignChecked || (b.status !== 'open' && b.status !== 'new')) return false;
   const last = timelineOf(b).find(x => x.kind === 'setena');

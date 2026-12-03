@@ -88,7 +88,7 @@ export function ProjectCalendar({ b, live = false }: { b: Project; onChange?: (c
 
   return (
     <div className="pcal pd">
-      {!isActiveProject(b) && <p className="muted sm">{b.archived ? 'Archivada: sin entregas.' : b.status === 'resigned' ? 'Renuncia: sin entregas (abajo, lo que se hizo).' : b.status === 'closing' ? 'Solicitud de Cierre: sin entregas mensuales (sus pasos de cierre están arriba).' : 'Ya terminó: sin entregas (abajo, lo que se hizo).'}</p>}
+      {!isActiveProject(b) && <p className="muted sm">{b.archived ? 'Archivada: sin entregas.' : b.status === 'resigning' ? 'Solicitud de Renuncia: sin entregas (abajo, lo que se hizo).' : b.status === 'resigned' ? 'Renuncia: sin entregas (abajo, lo que se hizo).' : b.status === 'closing' ? 'Solicitud de Cierre: sin entregas mensuales (sus pasos de cierre están arriba).' : 'Ya terminó: sin entregas (abajo, lo que se hizo).'}</p>}
       {active && (
         <div className="pd-next">
           <span>🚗 {next.insp && next.insp < today ? 'Inspección atrasada, debía' : 'Próxima inspección'}: <b className={next.insp && next.insp < today ? 'pd-late' : ''}>{next.insp ? longDate(next.insp) : '—'}</b></span>

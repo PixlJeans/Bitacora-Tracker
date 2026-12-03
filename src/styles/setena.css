@@ -195,3 +195,21 @@ body.theme-dark .status-chip.status-resigned{color:#f472b6;text-shadow:0 0 8px r
 .status-dot.status-resigned{background:#db2777}
 .prow3.status-resigned{opacity:.6}
 .imp-row .status-sel.status-resigned{color:#db2777}
+/* Solicitud de Renuncia: presented, waiting for SETENA */
+.status-chip.status-resigning,.tile.status-resigning{background:color-mix(in srgb,#c084fc 18%,transparent);color:#9333ea}
+.status-dot.status-resigning{background:#c084fc}
+body.theme-dark .status-chip.status-resigning{color:#c084fc}
+.fchip.status-resigning.on{background:#c084fc;border-color:#c084fc;color:#111}
+.prow3.status-resigning{opacity:.75}
+/* v53 · simpler: notes + folded extras */
+.mn-general{display:flex;flex-direction:column;gap:.35rem;margin-bottom:1rem;padding:.7rem .8rem;border-radius:12px;background:color-mix(in srgb,var(--accent,#16a34a) 7%,transparent)}
+.month-note.general{min-height:4.5rem;font-size:.95rem}
+.modal.notes-modal{width:720px;max-width:94vw}
+.general-notes h2{margin:0 0 .3rem}
+.general-notes .modal-btns{margin-top:.6rem}
+.general-notes .month-note.general{min-height:18rem;width:100%;box-sizing:border-box}
+.btn .dot-has{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent,#16a34a);margin-left:.3rem;vertical-align:middle}
+.tk-j.alerts.on{opacity:.85}
+.tk-alerts{display:flex;flex-direction:column;gap:.6rem;margin-bottom:.6rem}
+.ed-tabs .tab-more{opacity:.8}
+.ed-tabs .tab-x{font-size:.9em}

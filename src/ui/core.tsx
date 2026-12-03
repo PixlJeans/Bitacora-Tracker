@@ -39,8 +39,12 @@ let modal: ModalState | null = null;
 const msubs = new Set<() => void>();
 const memit = () => msubs.forEach(f => f());
 
-export function openModal(node: ReactNode, size = '') { modal = { node, size }; memit(); }
-export function closeModal() { modal = null; memit(); }
+export function openModal(node: ReactNode, size = '') { modal = { node, size }; guard = null; memit(); }
+export function closeModal() { modal = null; guard = null; memit(); }
+/** A window with unsaved changes can stop Esc / a click outside / Cancelar from closing it (returns false = stay). */
+let guard: (() => boolean) | null = null;
+export function setCloseGuard(g: (() => boolean) | null) { guard = g; }
+export function requestClose() { if (guard && !guard()) return; closeModal(); }
 export const hasModal = () => !!modal;
 
 // Same as in Cognose: if the click started inside the dialog (selecting text, dragging), it doesn't close.
@@ -54,14 +58,14 @@ if (typeof document !== 'undefined') {
     if (down) dragDist = Math.max(dragDist, Math.abs(e.clientX - down.x), Math.abs(e.clientY - down.y));
   });
   document.addEventListener('mouseup', () => { down = null; });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && modal && !document.querySelector('.pop')) closeModal(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && modal && !document.querySelector('.pop')) requestClose(); });
 }
 
 export function ModalHost() {
   const m = useSyncExternalStore(cb => { msubs.add(cb); return () => { msubs.delete(cb); }; }, () => modal);
   if (!m) return null;
   return (
-    <div className="modal-overlay" onClick={() => { if (!pressInside && dragDist <= 5) closeModal(); }}>
+    <div className="modal-overlay" onClick={() => { if (!pressInside && dragDist <= 5) requestClose(); }}>
       <div className={`modal ${m.size}`} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true">{m.node}</div>
     </div>
   );

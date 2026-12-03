@@ -7,6 +7,7 @@ import { deliveryOf } from './store';
 import { regenciaDueDates, regenciaDue, regenciaSubmitted, regenciaLive, monthlyDue, inspectionDate, monthLive, monthExists, hasSchedule } from './schedule';
 import { addMonths, monthKeyOf, fromISO } from './dates';
 import { isExtraReport, regenciaKeyForPeriod } from './folders';
+import { docNameDiffers, nameWarning } from './docKind';
 
 export type RowState = 'done' | 'late' | 'soon' | 'future' | 'history';
 export interface RegRow {
@@ -36,7 +37,7 @@ export function regenciaRows(b: Project, today: string): RegRow[] {
   const out: RegRow[] = [];
   const docs = Object.entries(b.docs ?? {}).filter(([, x]) => x.kind === 'regencia' && !x.misfiled && !x.uploadedIn);
   const used = new Set<string>();
-  if (hasSchedule(b) || b.status === 'closing' || b.status === 'finished' || b.status === 'resigned') {
+  if (hasSchedule(b) || b.status === 'closing' || b.status === 'finished' || b.status === 'resigned' || b.status === 'resigning') {
     const until = hasSchedule(b) ? addMonths(today, 7) : today;
     for (const key of regenciaDueDates(b, b.openedOn, until)) {
       const e = deliveryOf(b, `r:${key}`), due = regenciaDue(b, key);
@@ -50,7 +51,8 @@ export function regenciaRows(b: Project, today: string): RegRow[] {
       const mis = up ? undefined : Object.entries(b.docs ?? {}).find(([, x]) => x.kind === 'regencia' && x.misfiled && regenciaKeyForPeriod(b, x.period) === `r:${key}`);
       out.push({ key, due, period: doc?.[1].period ?? mis?.[1].period, ira: doc?.[1].ira ?? mis?.[1].ira, letter: e.letter, signed: e.signed ?? null, uploaded: up, received: e.received,
         state: stateOf(!!up, due, today, live), date: up ?? due,
-        note: mis ? `⚠️ Se subió el ${fileDate(mis[0]).split('-').reverse().join('/')} en la bitácora de ${mis[1].uploadedIn}, no en la de este proyecto` : undefined });
+        note: mis ? `⚠️ Se subió el ${fileDate(mis[0]).split('-').reverse().join('/')} en la bitácora de ${mis[1].uploadedIn}, no en la de este proyecto: falta subirla en la suya`
+          + (docNameDiffers(b.name, mis[1]) ? `. Ojo: ${nameWarning(b.name, docNameDiffers(b.name, mis[1])!)}` : '') : undefined });
     }
   }
   // reports outside the semesters (initial report, final report, a second report the same semester)

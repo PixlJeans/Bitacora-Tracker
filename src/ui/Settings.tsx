@@ -253,7 +253,7 @@ export function SettingsPanel() {
         <details className="settings-group set-sec" open={sec === 'shortcuts' || undefined} data-sec="shortcuts">
           <summary>⌨️ Atajos</summary>
           <ul className="keys">
-            <li><kbd>N</kbd> nueva bitácora</li><li><kbd>I</kbd> importar PDF</li><li><kbd>R</kbd> resumen general</li><li><kbd>1</kbd>–<kbd>5</kbd> cambiar de pestaña</li>
+            <li><kbd>1</kbd>–<kbd>4</kbd> Tareas · Proyectos · Rutas · Archivadas</li><li>Dentro de un proyecto, <kbd>1</kbd>–<kbd>5</kbd> sus pestañas</li><li><kbd>N</kbd> nueva bitácora</li><li><kbd>I</kbd> descargar / importar de SETENA</li><li><kbd>E</kbd> informe de estado</li><li><kbd>R</kbd> revisión general</li><li><kbd>?</kbd> esta lista</li>
             <li><kbd>/</kbd> o <kbd>Ctrl</kbd>+<kbd>F</kbd> buscar</li><li><kbd>,</kbd> ajustes</li>
             <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> deshacer</li><li><kbd>Esc</kbd> cerrar</li>
           </ul>

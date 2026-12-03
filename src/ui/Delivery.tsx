@@ -280,7 +280,14 @@ export function StartLetter({ b }: { b: Project }) {
 
 /** Notes of one month (or one Regencia): saved by themselves while typing. */
 export function MonthNote({ b, itemKey: key, rows = 1, placeholder }: { b: Project; itemKey: string; rows?: number; placeholder?: string }) {
-  const saved = deliveryOf(b, key).notes ?? '';
+  return <NoteBox value={deliveryOf(b, key).notes ?? ''} rows={rows} placeholder={placeholder ?? '📝 Notas de este mes…'}
+    onSave={v => editDelivery(b.id, key, { notes: v }, { undo: false })} />;
+}
+
+/** A note that grows with its text and saves itself half a second after you stop typing (and when you leave it). */
+export function NoteBox({ value: saved, onSave, rows = 1, placeholder, className = '' }: {
+  value: string; onSave: (v: string) => void; rows?: number; placeholder?: string; className?: string;
+}) {
   const [txt, setTxt] = useState(saved);
   const t = useRef<ReturnType<typeof setTimeout> | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
@@ -303,11 +310,11 @@ export function MonthNote({ b, itemKey: key, rows = 1, placeholder }: { b: Proje
   const change = (v: string) => {
     setTxt(v);
     if (t.current) clearTimeout(t.current);
-    t.current = setTimeout(() => { t.current = null; editDelivery(b.id, key, { notes: v }, { undo: false }); }, 500);
+    t.current = setTimeout(() => { t.current = null; onSave(v); }, 500);
   };
   return (
-    <textarea ref={area} className={`month-note ${txt ? 'has' : ''}`} rows={rows} value={txt}
-      placeholder={placeholder ?? '📝 Notas de este mes…'} onChange={e => change(e.target.value)}
-      onBlur={() => { if (t.current) { clearTimeout(t.current); t.current = null; editDelivery(b.id, key, { notes: txt }, { undo: false }); } }} />
+    <textarea ref={area} className={`month-note ${className} ${txt ? 'has' : ''}`} rows={rows} value={txt}
+      placeholder={placeholder} onChange={e => change(e.target.value)}
+      onBlur={() => { if (t.current) { clearTimeout(t.current); t.current = null; onSave(txt); } }} />
   );
 }

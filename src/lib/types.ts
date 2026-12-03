@@ -4,12 +4,13 @@
 
 import type { DocInfo } from './docKind';
 
-export type Status = 'open' | 'new' | 'closing' | 'resigned' | 'finished';
+export type Status = 'open' | 'new' | 'closing' | 'resigning' | 'resigned' | 'finished';
 
 export const STATUSES: { id: Status; name: string; short: string }[] = [
   { id: 'new', name: 'Nueva', short: 'Nueva' },
   { id: 'open', name: 'Abierta', short: 'Abierta' },
   { id: 'closing', name: 'Solicitud de Cierre', short: 'Sol. cierre' },
+  { id: 'resigning', name: 'Solicitud de Renuncia', short: 'Sol. renuncia' },
   { id: 'resigned', name: 'Renuncia', short: 'Renuncia' },
   { id: 'finished', name: 'Terminada', short: 'Terminada' }
 ];
@@ -19,7 +20,9 @@ export const statusName = (e: Status) => STATUSES.find(x => x.id === e)?.name ??
  *  Closing request (Solicitud de Cierre): no more monthly / semester deliveries, but it has its own closing steps
  *  (final regencia → SETENA approves → guarantee returned), see closure.ts. */
 export const isActiveProject = (b: { status: Status; archived?: boolean }) => (b.status === 'new' || b.status === 'open') && !b.archived;
-/** No more deliveries: Solicitud de Cierre, Renuncia (the regente resigned) or Terminada. */
+/** Solicitud de Renuncia: the regente presented his resignation, SETENA hasn't accepted it yet (no deliveries,
+ *  but not finished: it becomes Renuncia when SETENA's page lists him «(Renuncia)»).
+ *  No more deliveries and ready to archive: Solicitud de Cierre, Renuncia (the regente resigned) or Terminada. */
 export const isFinished = (e: Status) => e === 'closing' || e === 'resigned' || e === 'finished';
 
 /** A file saved in <data folder>/proyectos/<code>/ (path relative to the data folder). */
@@ -209,6 +212,7 @@ export interface ImportSession {
 
 export interface AppData {
   version: 4;
+  notes?: string;      // general notes (📝 Notas on the home screen), not tied to a project
   importSession: ImportSession | null;
   projects: Project[];
   labels: Label[];

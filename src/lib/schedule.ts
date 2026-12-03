@@ -299,6 +299,7 @@ export function summary(d: AppData, today = todayISO()) {
     open: act.filter(b => b.status === 'open').length,
     new: act.filter(b => b.status === 'new').length,
     closing: act.filter(b => b.status === 'closing').length,
+    resigning: act.filter(b => b.status === 'resigning').length,
     resigned: act.filter(b => b.status === 'resigned').length,
     finishedCount: act.filter(b => b.status === 'finished').length,
     finished: act.filter(b => isFinished(b.status) && !inClosure(b)).length,  // ready to archive (not while being closed)

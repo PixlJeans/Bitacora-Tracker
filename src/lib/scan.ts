@@ -45,6 +45,9 @@ export async function scanFolders(force = false): Promise<string> {
   const photoRecords: { id: string; shots: Record<string, number> }[] = [];
   const wrong: { id: string; key: string; date: string }[] = [];
   const signFills: { id: string; key: string; date: string; fromPdf: boolean; fix?: boolean }[] = [];
+  // a regencia uploaded in ANOTHER project's bitácora by mistake: it was written and signed (its PDF says so),
+  // but «Subir a SETENA» stays pending until it is in its own bitácora
+  const misFills: { id: string; key: string; letter: string; signed: string | null }[] = [];
   const dueFixes: { id: string; key: string; due: string | null }[] = [];
   const orphanFixes: { id: string; key: string; letter: boolean; signed: boolean }[] = [];
   const setenaFixes: { id: string; key: string; from: string; uploaded: string; signed: string; received: string | null }[] = [];
@@ -59,10 +62,10 @@ export async function scanFolders(force = false): Promise<string> {
   const renamed: string[] = [], locatedByDoc: string[] = [];
   try { tidied = await backend.tidyEmptyFolders(); } catch { /* not on desktop */ }
   const tidyMsg = tidied ? `${tidied} carpeta(s) vacía(s) movidas a «Carpetas vacías (se pueden borrar)»` : '';
-  // the regente resigned (his last SETENA entry says so): the project goes to «Renuncia», once
+  // the regente presented his resignation (his last SETENA entry says so): «Solicitud de Renuncia», once
   const resigned = getData().projects.filter(resignedInSetena).map(b => b.id);
-  if (resigned.length) mutate(d => { for (const b of d.projects) if (resigned.includes(b.id)) { b.status = 'resigned'; b.resignChecked = true; } });
-  const resignMsg = resigned.length ? `${resigned.map(id => getData().projects.find(b => b.id === id)?.code).join(', ')} → «Renuncia» (su última anotación en SETENA lo dice)` : '';
+  if (resigned.length) mutate(d => { for (const b of d.projects) if (resigned.includes(b.id)) { b.status = 'resigning'; b.resignChecked = true; } });
+  const resignMsg = resigned.length ? `${resigned.map(id => getData().projects.find(b => b.id === id)?.code).join(', ')} → «Solicitud de Renuncia» (su última anotación en SETENA lo dice)` : '';
   try {
     for (const b0 of getData().projects) {
       if (b0.archived) continue;
@@ -213,6 +216,13 @@ export async function scanFolders(force = false): Promise<string> {
         if (!e.signed) signFills.push({ id: b.id, key: k, date: sig && sig <= e.uploaded ? sig : e.uploaded, fromPdf: !!sig });
         else if (sig && e.signed === e.uploaded && sig < e.uploaded) signFills.push({ id: b.id, key: k, date: sig, fromPdf: true, fix: true });
       }
+      for (const [n, x] of Object.entries(b.docs ?? {})) {
+        if (x.kind !== 'regencia' || !x.misfiled || !x.uploadedIn) continue;
+        const k = regenciaKeyForPeriod(b, x.period);
+        if (!k) continue;
+        const e = deliveryOf(b, k), date = n.slice(0, 10), sig = x.clientSigned && x.clientSigned <= date ? x.clientSigned : null;
+        if (!e.uploaded && (!e.letter || (sig && !e.signed))) misFills.push({ id: b.id, key: k, letter: sig ?? date, signed: sig });
+      }
       // SETENA is the truth: a semester marked as uploaded on a day SETENA has no regencia for, while SETENA has the PDF
       // that covers that semester on another day → the dates of that PDF (marked by hand at the due date, or by
       // «marcar todo como hecho», before the PDFs were read)
@@ -296,7 +306,7 @@ export async function scanFolders(force = false): Promise<string> {
     const docsMsg = docsRead ? `${docsRead} PDF de SETENA leídos (${Object.entries(docKinds).map(([k, n]) => `${n} ${KIND_NAME[k as DocKind]}`).join(', ')})${docsMoved ? `, ${docsMoved} movidos a su carpeta` : ''}` : '';
     // SETENA photos per date (silent: only for the Línea de tiempo)
     if (photoRecords.length) mutate(d => { for (const r of photoRecords) { const b = d.projects.find(x => x.id === r.id); if (b) b.setenaPhotos = r.shots; } }, { undo: false });
-    if (!visits.length && !regs.length && !starts.length && !places.length && !bits.length && !wrong.length && !signFills.length && !dueFixes.length && !orphanFixes.length && !setenaFixes.length)
+    if (!visits.length && !regs.length && !starts.length && !places.length && !bits.length && !wrong.length && !signFills.length && !misFills.length && !dueFixes.length && !orphanFixes.length && !setenaFixes.length)
       return [sorted && `${sorted} archivo(s) de SETENA ordenados en Fotos / Regencias`, docsMsg, tidyMsg, resignMsg, renamed.length && `nombre corregido desde su regencia: ${renamed.join(', ')}`, locatedByDoc.length && `ubicación tomada de las coordenadas de su regencia: ${locatedByDoc.join(', ')}`, adopted && `${adopted} archivo(s) de una carpeta con el nombre viejo del proyecto pasados a la actual`].filter(Boolean).join(' · ');
     mutate(d => {
       for (const v of visits) { const b = d.projects.find(x => x.id === v.id); if (b && !deliveryOf(b, v.key).visit) { applyStep(b, v.key, 'visit', v.date); applyStep(b, v.key, 'photos', v.date); } }
@@ -306,6 +316,11 @@ export async function scanFolders(force = false): Promise<string> {
         const mine = new Set(b.shiftedDues ?? []);
         if (f.due) mine.add(f.key); else mine.delete(f.key);
         b.shiftedDues = [...mine];
+      }
+      for (const f of misFills) {
+        const b = d.projects.find(x => x.id === f.id); if (!b || deliveryOf(b, f.key).uploaded) continue;
+        if (!deliveryOf(b, f.key).letter) applyStep(b, f.key, 'letter', f.letter);
+        if (f.signed && !deliveryOf(b, f.key).signed) applyStep(b, f.key, 'signed', f.signed);
       }
       for (const f of signFills) {
         const b = d.projects.find(x => x.id === f.id); if (!b) continue;
@@ -352,7 +367,7 @@ export async function scanFolders(force = false): Promise<string> {
       for (const st of starts) { const b = d.projects.find(x => x.id === st.id); if (b) applyStep(b, 's:start', 'uploaded', st.date); }
       for (const p of places) { const b = d.projects.find(x => x.id === p.id); if (b && !b.location) b.location = { lat: p.lat, lng: p.lng, text: '', source: 'photo' }; }
     }, { undo: true });
-    return [docsMsg, sorted && `${sorted} archivo(s) de SETENA ordenados`, bits.length && `${bits.length} bitácora(s) marcadas por SETENA`, visits.length && `${visits.length} inspección(es) marcadas por sus fotos`, regs.length && `${regs.length} regencia(s) / nota(s) de recibido marcadas`, signFills.some(f => f.fromPdf) && `${signFills.filter(f => f.fromPdf).length} firma(s) del cliente leídas de las regencias`, dueFixes.some(f => f.due) && `${new Set(dueFixes.filter(f => f.due).map(f => f.id)).size} proyecto(s) con las regencias pendientes en su fecha nueva (semestres corridos, según el periodo de sus PDF)`, wrong.length && `${wrong.length} regencia(s) que estaban en el semestre equivocado corregidas (según el periodo de su PDF)`, setenaFixes.length && `${setenaFixes.length} regencia(s) con la fecha de SETENA (${[...new Set(setenaFixes.map(f => getData().projects.find(x => x.id === f.id)?.code))].join(', ')})`,
+    return [docsMsg, sorted && `${sorted} archivo(s) de SETENA ordenados`, bits.length && `${bits.length} bitácora(s) marcadas por SETENA`, visits.length && `${visits.length} inspección(es) marcadas por sus fotos`, regs.length && `${regs.length} regencia(s) / nota(s) de recibido marcadas`, misFills.length && `${misFills.length} regencia(s) subida(s) en otra bitácora: elaboración y firma marcadas, falta subirla(s) en la suya (${[...new Set(misFills.map(f => getData().projects.find(x => x.id === f.id)?.code))].join(', ')})`, signFills.some(f => f.fromPdf) && `${signFills.filter(f => f.fromPdf).length} firma(s) del cliente leídas de las regencias`, dueFixes.some(f => f.due) && `${new Set(dueFixes.filter(f => f.due).map(f => f.id)).size} proyecto(s) con las regencias pendientes en su fecha nueva (semestres corridos, según el periodo de sus PDF)`, wrong.length && `${wrong.length} regencia(s) que estaban en el semestre equivocado corregidas (según el periodo de su PDF)`, setenaFixes.length && `${setenaFixes.length} regencia(s) con la fecha de SETENA (${[...new Set(setenaFixes.map(f => getData().projects.find(x => x.id === f.id)?.code))].join(', ')})`,
       starts.length && `${starts.length} carta(s) de inicio`, places.length && `ubicación de ${places.length} proyecto(s) tomada del GPS`, tidyMsg, resignMsg, renamed.length && `nombre corregido desde su regencia: ${renamed.join(', ')}`, locatedByDoc.length && `ubicación tomada de las coordenadas de su regencia: ${locatedByDoc.join(', ')}`, adopted && `${adopted} archivo(s) de una carpeta con el nombre viejo del proyecto pasados a la actual`].filter(Boolean).join(' · ');
   } finally { busy = false; }
 }

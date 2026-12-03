@@ -152,3 +152,16 @@ export function signaturesOf(text: string): Pick<DocInfo, 'clientSigned' | 'clie
   if (!out.clientSigned && !out.regenteSigned) out.noSig = true;
   return out;
 }
+
+const nameKey = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+/** A regencia whose cover names the project differently than SETENA (e.g. a new commercial name): the name it
+ *  says, or null when it matches. SETENA's name is the one kept in the app (and the one to use when uploading). */
+export function docNameDiffers(setenaName: string, x: Pick<DocInfo, 'project'>): string | null {
+  if (!x.project) return null;
+  const a = nameKey(x.project), c = nameKey(setenaName);
+  if (!a || !c || a === c || a.includes(c) || c.includes(a)) return null;
+  return x.project;
+}
+/** The warning text for {@link docNameDiffers}. */
+export const nameWarning = (setenaName: string, docName: string) =>
+  `el informe dice «${docName}», pero en SETENA el proyecto es «${setenaName}»: al subirlo usa el nombre de SETENA`;

@@ -59,7 +59,7 @@ export function ProjectRow({ d: _d, b, data }: { d: AppData; b: Project; mode?: 
   function changeStatus(st: Status) {
     mutate(dd => { const x = dd.projects.find(y => y.id === b.id); if (x) x.status = st; });
     setPop(null);
-    toast(`${b.code} → ${statusName(st)}` + (isFinished(st) ? ' · ya no genera entregas; ciérrala con 📦' : ''), true);
+    toast(`${b.code} → ${statusName(st)}` + (isFinished(st) ? ' · ya no genera entregas; ciérrala con 📦' : st === 'resigning' ? ' · ya no genera entregas; pasa a Renuncia cuando SETENA la acepte' : ''), true);
   }
   const stop = (ev: { stopPropagation(): void }) => ev.stopPropagation();
 
@@ -78,7 +78,7 @@ export function ProjectRow({ d: _d, b, data }: { d: AppData; b: Project; mode?: 
         <TaskCell b={b} kind="inspection" c={cols.inspection} />
         <TaskCell b={b} kind="bitacora" c={cols.bitacora} />
         <TaskCell b={b} kind="regencia" c={cols.regencia} />
-      </> : <span className={`c-task na wide ${inClosure(b) ? 'cz-next' : ''}`}>{b.archived ? 'Archivada' : inClosure(b) ? `🔒 ${closureNext(b)?.text ?? 'Cerrado'}` : b.status === 'resigned' ? 'Renuncia: sin entregas' : 'Terminada: sin entregas'}</span>}
+      </> : <span className={`c-task na wide ${inClosure(b) ? 'cz-next' : ''}`}>{b.archived ? 'Archivada' : inClosure(b) ? `🔒 ${closureNext(b)?.text ?? 'Cerrado'}` : b.status === 'resigning' ? 'Sol. de renuncia: esperando a SETENA' : b.status === 'resigned' ? 'Renuncia: sin entregas' : 'Terminada: sin entregas'}</span>}
 
       <button className={`status-chip status-${b.status}`} title="Cambiar estado" onClick={ev => { stop(ev); setPop(ev.currentTarget); }}
         data-help-title="Estado" data-help="Estado en SETENA. Solicitud de Cierre ya no genera entregas mensuales: tiene sus pasos de cierre (informe final, aprobación, devolución de la garantía).">{STATUSES.find(s => s.id === b.status)?.short}</button>
