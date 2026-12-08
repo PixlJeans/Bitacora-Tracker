@@ -14,7 +14,7 @@ import { readExif } from './exif';
 import { addDays, addMonths, todayISO } from './dates';
 import { isMine } from './setenaMatch';
 import { resignedInSetena } from './timeline';
-import { projectFolder, regenciaKeyNear, regenciaKeyForPeriod, regenciaShift, isExtraReport, setenaTarget, periodEnd } from './folders';
+import { projectFolder, regenciaKeyNear, regenciaKeyForPeriod, regenciaKeysForPeriod, regenciaShift, isExtraReport, setenaTarget, periodEnd } from './folders';
 import { sortDocuments } from './docSort';
 import { KIND_NAME, type DocKind } from './docKind';
 
@@ -168,9 +168,10 @@ export async function scanFolders(force = false): Promise<string> {
       const docKeysOfDate = new Map<string, Set<string>>(), covered = new Set<string>();
       for (const [name, info] of Object.entries(b.docs ?? {})) {
         if (info.kind !== 'regencia') continue;
-        const d0 = /^(\d{4}-\d{2}-\d{2})_/.exec(name)?.[1], k = regenciaKeyForPeriod(b, info.period);
-        const v = k ?? (isExtraReport(b, info.period) ? 'extra' : null);
-        if (d0 && v) { docKeysOfDate.set(d0, new Set([...(docKeysOfDate.get(d0) ?? []), v])); if (k) covered.add(k); }
+        // a long period (several semesters handed in together) covers each of them
+        const d0 = /^(\d{4}-\d{2}-\d{2})_/.exec(name)?.[1], ks = regenciaKeysForPeriod(b, info.period);
+        const vs = ks.length ? ks : isExtraReport(b, info.period) ? ['extra'] : [];
+        if (d0 && vs.length) { docKeysOfDate.set(d0, new Set([...(docKeysOfDate.get(d0) ?? []), ...vs])); for (const k of ks) covered.add(k); }
       }
       const docKeyOfDate = (date: string) => { const s0 = docKeysOfDate.get(date); return s0 ? ([...s0].find(x => x !== 'extra') ?? 'extra') : undefined; };
       for (const [k, e] of Object.entries(b.deliveries ?? {})) {
@@ -179,7 +180,7 @@ export async function scanFolders(force = false): Promise<string> {
         // checked with that day's PDF, but that PDF covers another semester (or is the initial report), and no PDF covers this one
         if (ks && !ks.has(k) && !covered.has(k)) wrong.push({ id: b.id, key: k, date: e.uploaded });
       }
-      const regDocs = new Map<string, string[]>(), recDocs = new Map<string, string[]>();
+      const regDocs = new Map<string, string[]>(), recDocs = new Map<string, string[]>(), inLong = new Set<string>();
 
       for (const f of files) {
         if (/\/Inicio de obras\/[^/]+$/.test(f.path) && DOC.test(f.path) && !deliveryOf(b, 's:start').uploaded && !starts.some(x => x.id === b.id)) {
@@ -200,11 +201,17 @@ export async function scanFolders(force = false): Promise<string> {
           // a regencia says which semester it covers («Periodo … Agosto 2023 - Enero 2024»): that one, not the nearest date
           // a receipt goes with the regencia of its day (it is SETENA's receipt of that one)
           // an initial / extra report (its period is no semester) never checks a semester, nor does its receipt
-          const per = m[3] === 'Regencias' ? b.docs?.[m[4]]?.period : undefined;
-          const own = m[3] === 'Regencias' ? (regenciaKeyForPeriod(b, per) ?? (isExtraReport(b, per) ? 'extra' : undefined)) : docKeyOfDate(date);
+          // a receipt that quotes the regencia's period: the semester(s) of that period, whatever day it came
+          const recPer = m[3] !== 'Regencias' && b.docs?.[m[4]]?.kind === 'receipt' ? b.docs?.[m[4]]?.period : undefined;
+          const per = m[3] === 'Regencias' ? b.docs?.[m[4]]?.period : recPer;
+          const own = m[3] === 'Regencias' || regenciaKeyForPeriod(b, recPer) ? (regenciaKeyForPeriod(b, per) ?? (isExtraReport(b, per) ? 'extra' : undefined)) : docKeyOfDate(date);
           const key = own === 'extra' ? null : own || regenciaKeyNear(b, date);
           const map = m[3] === 'Regencias' ? regDocs : recDocs;
           if (key) map.set(key, [...(map.get(key) ?? []), date]);
+          // the other semesters a long period covers (and their receipt): handed in that same day, but their due date stays
+          const more = m[3] === 'Regencias' || recPer ? regenciaKeysForPeriod(b, per).filter(k => k !== key)
+            : own && own !== 'extra' ? [...(docKeysOfDate.get(date) ?? [])].filter(k => k !== 'extra' && k !== key) : [];
+          for (const k of more) { map.set(k, [...(map.get(k) ?? []), date]); if (m[3] === 'Regencias') inLong.add(k); }
         }
       }
       // regencias sent before «Firma del cliente» existed: signed on the date of the client's digital signature
@@ -218,10 +225,10 @@ export async function scanFolders(force = false): Promise<string> {
       }
       for (const [n, x] of Object.entries(b.docs ?? {})) {
         if (x.kind !== 'regencia' || !x.misfiled || !x.uploadedIn) continue;
-        const k = regenciaKeyForPeriod(b, x.period);
-        if (!k) continue;
-        const e = deliveryOf(b, k), date = n.slice(0, 10), sig = x.clientSigned && x.clientSigned <= date ? x.clientSigned : null;
-        if (!e.uploaded && (!e.letter || (sig && !e.signed))) misFills.push({ id: b.id, key: k, letter: sig ?? date, signed: sig });
+        for (const k of regenciaKeysForPeriod(b, x.period)) {
+          const e = deliveryOf(b, k), date = n.slice(0, 10), sig = x.clientSigned && x.clientSigned <= date ? x.clientSigned : null;
+          if (!e.uploaded && (!e.letter || (sig && !e.signed))) misFills.push({ id: b.id, key: k, letter: sig ?? date, signed: sig });
+        }
       }
       // SETENA is the truth: a semester marked as uploaded on a day SETENA has no regencia for, while SETENA has the PDF
       // that covers that semester on another day → the dates of that PDF (marked by hand at the due date, or by
@@ -232,8 +239,8 @@ export async function scanFolders(force = false): Promise<string> {
         for (const [k, e] of Object.entries(b.deliveries ?? {})) {
           if (!k.startsWith('r:') || !e.uploaded || e.uploaded > readTo) continue;
           // backed: a regencia PDF that day for this semester (or whose period couldn't be read)
-          if (own.some(([n, x]) => n.startsWith(`${e.uploaded}_`) && (!periodEnd(x.period) || regenciaKeyForPeriod(b, x.period) === k))) continue;
-          const cand = own.filter(([n, x]) => regenciaKeyForPeriod(b, x.period) === k && n.slice(0, 10) <= readTo).sort(([a], [c]) => a.localeCompare(c))[0];
+          if (own.some(([n, x]) => n.startsWith(`${e.uploaded}_`) && (!periodEnd(x.period) || regenciaKeysForPeriod(b, x.period).includes(k)))) continue;
+          const cand = own.filter(([n, x]) => regenciaKeysForPeriod(b, x.period).includes(k) && n.slice(0, 10) <= readTo).sort(([a], [c]) => a.localeCompare(c))[0];
           if (!cand) continue;
           const date = cand[0].slice(0, 10), sig = cand[1].clientSigned && cand[1].clientSigned <= date ? cand[1].clientSigned : null;
           const rec = Object.keys(b.docs ?? {}).filter(n => b.docs![n].kind === 'receipt' && n.slice(0, 10) >= date && n.slice(0, 10) <= addDays(date, 45)).map(n => n.slice(0, 10)).sort()[0] ?? null;
@@ -273,7 +280,7 @@ export async function scanFolders(force = false): Promise<string> {
         const real = date <= today ? date : today;
         // when the client signed it: the digital signature in that PDF (never after it was sent)
         const sig = Object.entries(b.docs ?? {}).find(([n, x]) => n.startsWith(`${date}_`) && x.kind === 'regencia' && x.clientSigned)?.[1].clientSigned;
-        regs.push({ id: b.id, key, date: real, move: !e.due && date.slice(0, 7) !== due.slice(0, 7) ? date : undefined, signed: sig && sig <= real ? sig : real });
+        regs.push({ id: b.id, key, date: real, move: !e.due && !inLong.has(key) && date.slice(0, 7) !== due.slice(0, 7) ? date : undefined, signed: sig && sig <= real ? sig : real });
       }
       for (const [key, dates0] of recDocs) {
         if (deliveryOf(b, key).received) continue;

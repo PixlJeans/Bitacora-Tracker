@@ -14,6 +14,7 @@ import { editDelivery, getData, markStep, mutate } from '../lib/store';
 import { backend } from '../lib/backend';
 import { toast } from './core';
 import { openEditor } from './ProjectEditor';
+import { createTrip } from './Trips';
 
 const DAYS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 /** Straight lines are shorter than roads: a rough factor for the estimate. */
@@ -171,6 +172,13 @@ function RouteCard({ r, home, back, mode, mon }: { r: Route; home: Point | null;
     for (const s of r.stops) markStep(s.b.id, s.tasks[0].key, 'visit', date);
     toast(`✓ ${r.stops.length} inspección(es) hechas el ${longDate(date)}`, true);
   };
+  const toTrip = () => {
+    const ids = [...order, ...noGps].map(s => s.b.id);
+    const id = createTrip(day < today ? today : day, ids);
+    window.dispatchEvent(new CustomEvent('bt:view', { detail: 'trips' }));
+    setTimeout(() => window.dispatchEvent(new CustomEvent('bt-trip-focus', { detail: id })), 60);
+    toast(`🧭 Salida creada: ${ids.length} proyecto(s), ${longDate(day < today ? today : day)}`, true);
+  };
   const legKm = (i: number) => i === 0 ? (home ? distanceKm(home, pts[0]) : 0) : distanceKm(pts[i - 1], pts[i]);
 
   return (
@@ -188,6 +196,7 @@ function RouteCard({ r, home, back, mode, mon }: { r: Route; home: Point | null;
         </span>}
         {!r.later && parts.map((p, i) => <button key={i} className="btn sm primary" onClick={() => open(p, i)}>🗺️ {parts.length > 1 ? `Parte ${i + 1}` : 'Abrir en Google Maps'}</button>)}
         {order.length > 0 && <button className="btn sm" onClick={copy} title="Copiar la lista y el enlace">📋</button>}
+        {!r.later && r.stops.length > 0 && <button className="btn sm" onClick={toTrip} title="Crea una salida (🧭 Salidas) con estos proyectos en este orden: quién va, qué llevar y notas de cada parada">🧭 Salida</button>}
         {!r.later && r.stops.length > 1 && <button className="btn sm rt-alldone" onClick={allDone} title={`Marca la inspección de los ${r.stops.length} proyectos de esta ruta (se puede deshacer)`}>✓ Ruta hecha</button>}
       </div>
       <div className="rt-body">

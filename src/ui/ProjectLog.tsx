@@ -7,8 +7,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { LogEntry, Attachment, Project, EntryType, ProjectLocation, Step } from '../lib/types';
 import { ENTRY_TYPES, isActiveProject } from '../lib/types';
 import { backend, esTauri, esWeb } from '../lib/backend';
-import { getData, markRegencia, markStep, mutate, organizeFiles, recordVisit, useAppData } from '../lib/store';
-import { nextRegencia, reportTasks, REPORT_LABEL } from '../lib/schedule';
+import { deliveryOf, getData, markRegencia, markStep, mutate, organizeFiles, recordVisit, useAppData } from '../lib/store';
+import { monthForVisit, nextRegencia, reportTasks, REPORT_LABEL } from '../lib/schedule';
 import { addDays, shortDate, longDate, monthNameOf, todayISO, uid } from '../lib/dates';
 import { photoInfo, commonDate, gpsComun, type PhotoInfo } from '../lib/exif';
 import { distanceKm, kmTxt, mapLink } from '../lib/geo';
@@ -118,7 +118,25 @@ export function listenToPhone() {
       if (!noteOnly) an.attachments.push({ id: uid(), name: r.name, path: r.path, thumb: r.thumb, type: 'photo', takenOn: r.takenOn ?? null, lat: r.lat ?? null, lng: r.lng ?? null });
     }, { undo: false });
     if (r.index !== r.total) return;
-    if (noteOnly) { toast(`📱 Nota recibida en ${r.code}`); return; }
+    if (noteOnly) {
+      // a note without photos: into that month's notes (visible in 📝 Notas and Entregas), not a hidden log entry
+      const date = r.date || todayISO();
+      mutate(dd => {
+        const x = dd.projects.find(y => y.id === b.id);
+        const en = x?.entries.find(a => a.batch === r.batch);
+        if (!x || !en?.text.trim()) return;
+        const mk = monthForVisit(x, date);
+        const line = `📱 ${date.slice(8, 10)}/${date.slice(5, 7)}: ${en.text.trim()}`;
+        if (mk) {
+          const key = `m:${mk}`, e = deliveryOf(x, key);
+          x.deliveries = { ...(x.deliveries ?? {}), [key]: { ...e, notes: [e.notes, line].filter(Boolean).join('\n') } };
+        } else x.notes = [x.notes, line].filter(Boolean).join('\n');
+        en.text = '';
+        x.entries = x.entries.filter(a => a !== en || a.attachments.length);
+      }, { undo: false });
+      toast(`📱 Nota recibida en ${r.code} (en sus 📝 Notas)`);
+      return;
+    }
     // Last photo of the batch: mark the Informe Regencial's visit + photos and the location from the GPS
     const an = getData().projects.find(x => x.id === b.id)?.entries.find(a => a.batch === r.batch);
     const photos = an?.attachments ?? [];

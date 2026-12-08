@@ -62,9 +62,9 @@ assert(!completeIn(a, '2026-06') && a.deliveries!['m:2026-06'].uploaded === null
 const today = '2026-06-10';
 const ag = agenda(d, today, '2026-07-31');
 assert(ag.every((x, i) => i === 0 || sortDate(ag[i - 1]) <= sortDate(x)), 'agenda sorted by date');
-assert.equal(ag[0].date, '2026-05-03', 'overdue first (B, day 3; v52: from last month, older months are history)');
+assert.equal(ag[0].date, '2026-06-03', 'overdue first (B, day 3; v77: this month only, a missed month is replaced by the next)');
 assert(ag[0].overdue);
-assert.equal(nextDue(c, today)!.date, '2026-05-10', 'the most overdue one not done (from last month)');
+assert.equal(nextDue(c, today)!.date, '2026-06-10', 'the one not done this month (May was replaced by June)');
 // reminders use the adjusted date and the original key
 const av = computeReminders(d, new Date(2026, 5, 10, 12).getTime());
 const am = av.find(x => x.key === 'm:a:2026-06')!;
@@ -123,21 +123,21 @@ assert(routeLink([{ lat: 1, lng: 2 }, { lat: 3, lng: 4 }]).includes('waypoints=1
 const insp = normalize({ projects: [{ id: 'i', code: 'D1-0009-2025', name: 'I', status: 'open', openedOn: '2025-01-15', createdOn: '2026-11-01' }] }).projects[0];
 assert.equal(inspectionDate(insp, '2026-12'), '2026-12-15', 'inspection on the opening day');
 const cols = taskColumns(insp, '2026-11-25');
-assert.equal(cols.inspection.next!.date, '2026-10-15', 'v52: older months are history, last month is the oldest pending');
-assert.equal(cols.bitacora.behind, 2, 'Oct + Nov 2026 behind');
-assert.equal(cols.regencia.next!.date, '2026-07-15', 'the latest regencia due; older ones are history');
+assert.equal(cols.inspection.next!.date, '2026-11-15', 'v77: only this month is pending (October was replaced by November)');
+assert.equal(cols.bitacora.behind, 1, 'Nov 2026 behind');
+assert.equal(cols.regencia.next!.date, '2026-08-10', 'the latest regencia due; older ones are history');
 insp.deliveries = { 'm:2026-12': { planned: '2027-01-03', due: null, visit: null, photos: null, letter: null, uploaded: null, letterText: '', files: [] } };
 assert.equal(inspectionDate(insp, '2026-12'), '2027-01-03', 'inspection moved to another month');
 assert.deepEqual(monthlyKeysDueIn(insp, '2027-01', true), ['2026-12', '2027-01'], 'calendar shows it in January');
 const rem = computeReminders({ ...emptyData(), projects: [insp] }, new Date(2026, 11, 20, 12).getTime());
 assert(rem.some(r => r.key.startsWith('v:i:2026-12:2027-01-03')), 'reminder follows the moved inspection');
-// catch up: what is still pending before November 2026 (v52: only October; older months are history) checked with its own date
+// catch up: what is still pending before November 2026 (v77: no month, October was replaced) checked with its own date
 const before = pendingBefore(insp, '2026-11-01', '2026-11-25');
-assert.equal(before.filter(t => t.step === 'visit').length, 1);
+assert.equal(before.filter(t => t.step === 'visit').length, 0);
 assert.equal(before.filter(t => t.key.startsWith('r:')).length, 1, 'Jul 26 (the latest regencia due)');
 for (const t of before) applyStep(insp, t.key, t.step, t.date);
 assert.equal(taskColumns(insp, '2026-11-25').bitacora.next!.date, '2026-11-15', 'only November left');
-assert.equal(insp.deliveries['m:2026-10']!.uploaded, '2026-10-15', 'done on its own date');
+assert.equal(insp.deliveries['m:2026-10']?.uploaded ?? null, null, 'October stays as history (not done)');
 // ---------- photos from the general log go into their month ----------
 const lg = normalize({ projects: [{ id: 'l', code: 'D1-0011-2026', name: 'L', status: 'open', openedOn: '2026-01-15', createdOn: '2026-01-15',
   entries: [
@@ -209,8 +209,12 @@ console.log('deliveries OK');
     { id: 'z', code: 'D1-0005-2026', name: 'Z', status: 'open', openedOn: '2026-11-26', createdOn: '2026-11-26', uploads: [], visits: [], regencias: [] }
   ] });
   const r = reportTasks(dd, '2026-11-26', '2026-12-02');
-  assert.deepEqual(r.upcoming.map(t => t.kind), ['inspection', 'bitacora', 'regElab', 'regSign', 'regUpload'], 'Nov 28: inspection, bitácora and the Regencia (elaborated, signed by the client, sent)');
-  assert.equal(r.overdue.filter(t => t.kind === 'bitacora').length, 1, 'Oct only (v52: Jun … Sep are history)');
+  assert.deepEqual(r.upcoming.map(t => t.kind), ['inspection', 'bitacora'], 'Nov 28: inspection and bitácora');
+  // opened 28 May: period June–November, due by 10 Dec (not yet in this week's range)
+  assert.equal(r.overdue.filter(t => t.kind.startsWith('reg')).length, 0);
+  assert.deepEqual(reportTasks(dd, '2026-12-11', '2026-12-12').overdue.filter(t => t.b.id === 'q' && t.kind.startsWith('reg')).map(t => [t.kind, t.date]),
+    [['regElab', '2026-12-10'], ['regSign', '2026-12-10'], ['regUpload', '2026-12-10']], 'on 11 Dec it is late: priority');
+  assert.equal(r.overdue.filter(t => t.kind === 'bitacora').length, 0, 'v77: Jun … Oct were each replaced by the next month');
   assert.deepEqual(r.noDate.map(b => b.id), ['z']);
 }
 // ---- routes ----
@@ -378,7 +382,7 @@ console.log('deliveries OK');
   assert.equal(p.deliveries?.['r:2026-07-10']?.letter, '2026-07-22', 'uploaded ⇒ elaborated');
   // documents in other months go to the closest Regencia (Jan 10): the one nearest its due date, and it moves there
   assert.equal(p.deliveries?.['r:2026-01-10']?.uploaded, '2026-02-27', 'closest regencia checked');
-  assert.equal(p.deliveries?.['r:2026-01-10']?.due, '2026-02-27', 'regencia moved to the month of its document');
+  assert.equal(p.deliveries?.['r:2026-01-10']?.due ?? null, null, 'due 10 Feb (period Jan… ends in Jan), handed in 27 Feb: same month, the date stays');
   assert.equal(p.deliveries?.['r:2025-07-10']?.uploaded ?? null, null, 'a regencia without documents stays unchecked');
   // a nota de recibido in its folder checks «Nota de recibido» of the closest Regencia
   tree = [...tree, { path: `${root}/2025/08 - Agosto/Notas de recibido/recibido.pdf`, size: 1, modified: 0 }];
@@ -400,7 +404,7 @@ console.log('deliveries OK');
   assert.equal(fin.kind, 'regencia'); assert.equal(fin.final, true); assert.equal(fin.period, 'Febrero 2025 - Julio 2025');
   assert.equal(classifyDoc('Informe de Regencia Ambiental IRA-I-2022 Proyecto: CONDOMINIO ALMAZARA Expediente Administrativo: D1-0550-2020-SETENA Periodo de Regencia Abril - Mayo del 2022', 'D1-0170-2020').kind, 'foreign', 'another project\'s regencia');
   const rec = classifyDoc('29/2/24, 19:30 Correspondencia 02271-2024 Ministerio de Ambiente y Energía Secretaría Técnica Nacional Ambiental Código: ST-SIG-F-0000 Impreso por: Usuario Externo Formulario Recepción de Correspondencia Tipo Fecha de Ingreso Asunto: Informe de Regencia Ambiental IRA-I-2024', 'D1-0170-2020');
-  assert.deepEqual(rec, { kind: 'receipt', number: '02271-2024' }, 'a receipt quotes the regencia but is a receipt');
+  assert.deepEqual(rec, { kind: 'receipt', number: '02271-2024', ira: 'IRA-I-2024', recV: 1 }, 'a receipt quotes the regencia but is a receipt');
   assert.equal(classifyDoc('Conﬁrmación de Ingreso de Correspondencia Detalle de la correspondencia registrada Información Interna Secuencia Expediente Fecha de Ingreso 04965-2024 D1-13049-2014 22/05/2024', 'D1-13049-2014').kind, 'receipt');
   assert.equal(classifyDoc('Powered by TCPDF (www.tcpdf.org) Documento de evaluación ambiental Otro Secretaría Técnica Nacional (SETENA), Costa Rica. Número de expediente D1-0206-2022 Tipo de trámite TRAMITE EN LINEA', 'D1-0206-2022').kind, 'receipt');
   assert.equal(classifyDoc('Página 1 de 2 De: Secretaría Técnica Nacional Ambiental (SETENA) — Departamento de Auditoría y Seguimiento Para: Desarrolladores y Responsables Ambientales Asunto: Seguimiento apertura formal de bitácoras', 'D1-0607-2026').kind, 'setena');
@@ -438,7 +442,7 @@ console.log('deliveries OK');
   const p = getData().projects[0];
   assert.equal(p.docs!['2026-07-01_22222222.pdf'].ira, 'IRA-I-2026');
   assert.equal(p.deliveries!['r:2026-11-10'].uploaded, null, 'the notice no longer counts as the November regencia');
-  assert.equal(p.deliveries!['r:2026-11-10'].due, '2026-12-10', 'not the notice date: the next semester, a month later like the one before (Enero - Junio)');
+  assert.equal(p.deliveries!['r:2026-11-10'].due, '2027-01-10', 'not the notice date: the next period starts after the last one (Enero - Junio → Julio - Diciembre), due by 10 Jan');
   assert.equal(p.deliveries!['r:2026-05-10'].uploaded, '2026-07-01', 'the real regencia is checked');
   assert.equal(p.deliveries!['r:2026-05-10'].received, '2026-07-02', 'and its receipt');
   assert(msg.includes('3 PDF de SETENA leídos'), msg);
@@ -510,8 +514,9 @@ console.log('moved / no-date OK');
   assert.equal(isExtraReport(b, 'Mayo 2024 - Enero 2025'), false);
   assert.equal(isExtraReport(b, undefined), false, 'no period: nothing to say');
   const sh = regenciaShift(b, '2026-12-31');
-  assert.equal(sh['2025-04-29'], '2025-07-29', 'the next semester moves 3 months, like the one that ran to January');
-  assert.equal(sh['2025-10-29'], '2026-01-29');
+  // the last report covered May 2024 – Jan 2025: the next period is Feb – Jul 2025, due by 10 Aug; then Aug – Jan, by 10 Feb
+  assert.equal(sh['2025-04-29'], '2025-08-10', 'the next period starts the month after the last one ends');
+  assert.equal(sh['2025-10-29'], '2026-02-10');
   assert.equal(sh['2024-10-29'], undefined, 'the covered semester keeps its key');
   assert.deepEqual(regenciaShift({ ...b, docs: { 'b.pdf': { kind: 'regencia', period: 'Mayo - Octubre 2024' } } }, '2026-12-31'), {}, 'on time: nothing moves');
   assert.deepEqual(regenciaShift({ ...b, noOpeningDate: true }, '2026-12-31'), {});

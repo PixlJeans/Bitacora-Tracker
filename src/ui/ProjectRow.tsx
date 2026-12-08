@@ -27,7 +27,7 @@ export function RowHeader() {
 const KIND: Record<TaskKind, { name: string; step: 'visit' | 'uploaded'; help: string }> = {
   inspection: { name: 'Inspección', step: 'visit', help: 'La visita al proyecto, cada mes, el mismo día de la apertura (se puede mover). Muestra la más antigua que falta.' },
   bitacora: { name: 'Bitácora', step: 'uploaded', help: 'La bitácora del mes presentada a SETENA, el mismo día de la apertura (se puede mover). Muestra la más antigua que falta.' },
-  regencia: { name: 'Regencia', step: 'uploaded', help: 'La Regencia cada 6 meses, el mismo día de la apertura (se puede mover).' }
+  regencia: { name: 'Regencia', step: 'uploaded', help: 'La Regencia cada 6 meses: a más tardar el día 10 del mes después de que termina su periodo (el periodo sigue al de la última regencia; se puede mover).' }
 };
 
 function TaskCell({ b, kind, c }: { b: Project; kind: TaskKind; c: TaskColumn }) {
@@ -35,7 +35,8 @@ function TaskCell({ b, kind, c }: { b: Project; kind: TaskKind; c: TaskColumn })
   const t = c.next;
   if (!t) return <span className="c-task done-all" title="Todo al día"><span className="c-task-txt"><b>✓ al día</b></span></span>;
   const k = KIND[kind];
-  const label = kind === 'regencia' ? '' : monthNameOf(t.key.slice(2)).replace(/ de /, ' ');
+  // «nov 2026»: short, so it fits the cell in any window
+  const label = kind === 'regencia' ? '' : (() => { const m = monthNameOf(t.key.slice(2)).split(' '); return `${m[0].slice(0, 3).toLowerCase()} ${m[m.length - 1]}`; })();
   return (
     <span className={`c-task ${t.overdue ? 'overdue' : ''} ${kind === 'regencia' ? 'reg' : ''}`} data-help-title={k.name} data-help={k.help}>
       <span className="c-task-txt">

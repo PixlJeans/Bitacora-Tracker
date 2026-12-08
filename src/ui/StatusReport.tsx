@@ -127,7 +127,12 @@ ${noDate.length ? `<h2>Sin fecha de apertura</h2><ul>${noDate.map(b => `<li><b>$
         <div className={`sr-tile ${overdue.length ? 'bad' : 'ok'}`}><b>{overdue.length}</b><span>atrasadas · {late.length} proyectos</span></div>
         <div className="sr-tile"><b>{upcoming.length}</b><span>para {range === 'next' ? 'la próxima semana' : `los próximos ${range === 'two' ? 14 : 7} días`}</span></div>
         <div className="sr-tile"><b>{insp.length}</b><span>inspecciones · {tripsToShow.length} viajes juntos</span></div>
-        <div className="sr-tile"><b>{upcoming.filter(t => t.kind === 'regElab' || t.kind === 'regSign' || t.kind === 'regUpload').length}</b><span>tareas de regencia</span></div>
+        {(() => {
+          // one per regencia (not per step); the late ones are the priority
+          const regs = (l: typeof upcoming) => new Set(l.filter(t => t.kind === 'regElab' || t.kind === 'regSign' || t.kind === 'regUpload').map(t => `${t.b.id}|${t.key}`)).size;
+          const lateR = regs(overdue), nextR = regs(upcoming);
+          return <div className={`sr-tile ${lateR ? 'bad' : ''}`}><b>{lateR + nextR}</b><span>regencia(s){lateR ? ` · 🔥 ${lateR} atrasada(s)` : ''}</span></div>;
+        })()}
       </div>
 
       <h3 className="sr-h">📅 Para hacer · {rg.title}</h3>

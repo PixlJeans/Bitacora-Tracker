@@ -20,6 +20,8 @@ import { openReview } from './ui/Review';
 import { Tutorial, openTutorial } from './ui/Tutorial';
 import { Help } from './ui/Help';
 import { listenToPhone } from './ui/ProjectLog';
+import { TripsView } from './ui/Trips';
+import { upcomingTrips } from './lib/trips';
 import { openStatusReport } from './ui/StatusReport';
 import { TasksView, rowCount } from './ui/Tasks';
 import { RoutesView } from './ui/Routes';
@@ -29,7 +31,7 @@ import { applySetena } from './lib/setenaImport';
 import { backend, esWeb } from './lib/backend';
 import { toCsv } from './lib/csv';
 
-type View = 'tasks' | 'active' | 'agenda' | 'month' | 'nextMonth' | 'regencias' | 'archive';
+type View = 'tasks' | 'active' | 'agenda' | 'trips' | 'month' | 'nextMonth' | 'regencias' | 'archive';
 type SortOrder = 'nextDue' | 'code' | 'name' | 'openedOn' | 'quiet';
 const SORTS: { id: SortOrder; label: string }[] = [
   { id: 'nextDue', label: 'Más urgente primero' }, { id: 'quiet', label: 'Más tiempo sin anotar en SETENA' },
@@ -41,14 +43,14 @@ const LS_VIEW = 'bt_vista';
 
 /** «?»: the keyboard shortcuts, in one small window. */
 function showShortcuts() {
-  const keys: [string, string][] = [['1 · 2 · 3 · 4', 'Tareas · Proyectos · Rutas · Archivadas'], ['1 – 5 (dentro de un proyecto)', 'Entregas · Línea de tiempo · SETENA · Notas · Ubicación'], ['/  o  Ctrl+F', 'Buscar un proyecto'], ['N', 'Nueva bitácora'],
+  const keys: [string, string][] = [['1 · 2 · 3 · 4 · 5', 'Tareas · Proyectos · Rutas · Salidas · Archivadas'], ['1 – 5 (dentro de un proyecto)', 'Entregas · Notas · Historial · SETENA · Ubicación'], ['/  o  Ctrl+F', 'Buscar un proyecto'], ['N', 'Nueva bitácora'],
     ['I', 'Descargar / importar de SETENA'], ['E', 'Informe de estado'], ['R', 'Revisión general'], [',', 'Ajustes'], ['Ctrl+Z', 'Deshacer lo último'], ['Esc', 'Cerrar una ventana o salir de un campo'], ['?', 'Esta lista']];
   alertBox('Atajos de teclado', <table className="keys-table"><tbody>{keys.map(([k, t]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{t}</td></tr>)}</tbody></table>, '⌨️');
 }
 
 export default function App() {
   const d = useAppData();
-  const [view, setViewRaw] = useState<View>(() => { try { const v = localStorage.getItem(LS_VIEW) as View; return ['tasks', 'active', 'agenda', 'archive'].includes(v) ? v : 'tasks'; } catch { return 'tasks'; } });
+  const [view, setViewRaw] = useState<View>(() => { try { const v = localStorage.getItem(LS_VIEW) as View; return ['tasks', 'active', 'agenda', 'trips', 'archive'].includes(v) ? v : 'tasks'; } catch { return 'tasks'; } });
   const [filter, setFilter] = useState<StatusFilter>('all');
   const labelFilter = null as string | null;
   const [sortOrder, setSortOrder] = useState<SortOrder>(() => { try { const v = localStorage.getItem('bt_sort') as SortOrder; return SORTS.some(x => x.id === v) ? v : 'nextDue'; } catch { return 'nextDue'; } });
@@ -137,7 +139,7 @@ export default function App() {
   useEffect(() => {
     const f = (e: Event) => {
       const v = String((e as CustomEvent).detail);
-      const views: View[] = ['tasks', 'active', 'agenda', 'archive'];
+      const views: View[] = ['tasks', 'active', 'agenda', 'trips', 'archive'];
       setView(views.includes(v as View) ? v as View : 'active'); setFilter('all');
     };
     window.addEventListener('bt:view', f);
@@ -146,7 +148,7 @@ export default function App() {
 
   const TABS: { id: View; txt: string; keyName: string }[] = [
     { id: 'tasks', txt: '✅ Tareas', keyName: '1' }, { id: 'active', txt: 'Proyectos', keyName: '2' },
-    { id: 'agenda', txt: 'Rutas', keyName: '3' }, { id: 'archive', txt: 'Archivadas', keyName: '4' }
+    { id: 'agenda', txt: 'Rutas', keyName: '3' }, { id: 'trips', txt: '🧭 Salidas', keyName: '4' }, { id: 'archive', txt: 'Archivadas', keyName: '5' }
   ];
 
   useEffect(() => {
@@ -254,6 +256,8 @@ export default function App() {
     </>;
   } else if (view === 'agenda') {
     body = <RoutesView d={d} />;
+  } else if (view === 'trips') {
+    body = <TripsView d={d} />;
   } else if (view === 'month' || view === 'nextMonth') {
     const m = view === 'month' ? mk : nextMk;
     const t = monthTasks(d, m);
@@ -272,7 +276,7 @@ export default function App() {
   } else if (view === 'regencias') {
     const groups: [string, RegenciaInfo[]][] = [['Vencidos', regencias.filter(i => i.status === 'overdue')], ['En aviso (último mes)', regencias.filter(i => i.status === 'dueSoon')], ['Próximos', regencias.filter(i => i.status === 'future')]];
     body = regencias.length ? <>
-      <p className="view-note"><Ic n="review" size={14} /> La Regencia vence cada 6 meses desde la fecha de apertura (la fecha se puede ajustar en el proyecto); los avisos empiezan 1 mes antes.</p>
+      <p className="view-note"><Ic n="review" size={14} /> Cada Regencia cubre 6 meses y se entrega a más tardar el día 10 del mes siguiente al fin de su periodo; el periodo siguiente empieza el mes después de la última regencia (sin regencias: desde la apertura). Los avisos empiezan 1 mes antes.</p>
       {groups.filter(([, l]) => l.length).map(([heading, l]) => <section key={heading} className="group"><h4 className="view-h">{heading} <small>{l.length}</small></h4><RowHeader />{l.map(i => P(i.b, { type: 'regencia' }))}</section>)}
     </> : emptyData('No hay Regencias pendientes.');
   } else {
@@ -312,12 +316,13 @@ export default function App() {
       </header>
 
       <div className="bar">
-        <div className="seg" role="tablist" data-tour="views" data-help-title="Pestañas" data-help="Tareas: lo que hay que hacer (esta semana, atrasado, próximos 30 días). Proyectos: todos, uno por fila. Rutas: el plan de visitas de la semana. Archivadas: proyectos cerrados. Teclas 1–4 para cambiar de pestaña; ? muestra todos los atajos.">
+        <div className="seg" role="tablist" data-tour="views" data-help-title="Pestañas" data-help="Tareas: lo que hay que hacer (esta semana, atrasado, próximos 30 días). Proyectos: todos, uno por fila. Rutas: el plan de visitas de la semana. Salidas: los días de campo (con quién, qué proyectos, qué llevar). Archivadas: proyectos cerrados. Teclas 1–5 para cambiar de pestaña; ? muestra todos los atajos.">
           {TABS.map(t => (
             <button key={t.id} role="tab" aria-selected={!searching && view === t.id} className={!searching && view === t.id ? 'on' : ''} onClick={() => setView(t.id)} title={`${t.txt} (${t.keyName})`}>
               {t.txt}
               {t.id === 'month' && r.pendingMonth > 0 && <b className="red">{r.pendingMonth}</b>}
               {t.id === 'regencias' && (r.regenciasOverdue + r.regenciasDueSoon) > 0 && <b className={r.regenciasOverdue ? 'red' : ''}>{r.regenciasOverdue + r.regenciasDueSoon}</b>}
+              {t.id === 'trips' && upcomingTrips(d).length > 0 && <b>{upcomingTrips(d).length}</b>}
               {t.id === 'archive' && r.archivedCount > 0 && <b className="gray">{r.archivedCount}</b>}
             </button>))}
         </div>

@@ -15,7 +15,7 @@ import type { DocKind } from './docKind';
 import { deliveryOf } from './store';
 import { monthExists, inspectionKeyFor } from './schedule';
 import { closureOf } from './closure';
-import { isExtraReport, regenciaKeyForPeriod } from './folders';
+import { isExtraReport, regenciaKeyForPeriod, regenciaKeysForPeriod } from './folders';
 
 export interface SetenaLink { label: string; key?: string; ok: boolean }
 export interface SetenaItem {
@@ -96,13 +96,16 @@ export function setenaItems(b: Project): SetenaItem[] {
         if (!x) { links.push({ label: 'documento sin leer todavía', ok: false }); continue; }
         if (x.kind === 'regencia') {
           const k = regByUpload.get(r.date);
+          const many = regenciaKeysForPeriod(b, x.period);
           if (x.final) links.push({ label: 'Informe final (cierre) subido', ok: c.uploaded === r.date || !!c.uploaded });
+          // one report for several semesters (handed in late, together): each of them
+          else if (many.length > 1) for (const k2 of many) links.push({ label: `Regencia del semestre ${d3(k2.slice(2))}: en este informe (${x.period})`, key: k2, ok: !!deliveryOf(b, k2).uploaded });
           else if (isExtraReport(b, x.period)) links.push({ label: 'informe fuera de los semestres (p. ej. el inicial)', ok: true });
           else if (k && (!sem(x.period) || sem(x.period) === k)) links.push({ label: `Regencia del semestre ${d3(k.slice(2))}: subida`, key: k, ok: true });
           else if (sem(x.period) && deliveryOf(b, sem(x.period)!).uploaded) {
             const k2 = sem(x.period)!, up = deliveryOf(b, k2).uploaded!;
             // that semester's own upload day has its PDF too: SETENA got it twice; if not, the app has the wrong day
-            const backed = Object.entries(b.docs ?? {}).some(([n, y]) => n.startsWith(`${up}_`) && y.kind === 'regencia' && (!y.period || sem(y.period) === k2));
+            const backed = Object.entries(b.docs ?? {}).some(([n, y]) => n.startsWith(`${up}_`) && y.kind === 'regencia' && (!y.period || regenciaKeysForPeriod(b, y.period).includes(k2)));
             links.push(backed ? { label: `otra versión de la regencia del semestre ${d3(k2.slice(2))} (subida también el ${d3(up)})`, key: k2, ok: true }
               : { label: `regencia del semestre ${d3(k2.slice(2))}: la app la tiene subida el ${d3(up)}, SETENA dice este día`, key: k2, ok: false });
           }

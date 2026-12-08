@@ -50,11 +50,13 @@ export function openingFrom(nextInforme: string, nextRegencia: string, code: str
 export const trackingStart = (b: Project) => b.openedOn;
 
 // ---------------- What is still pending vs. history (v52) ----------------
-// The app follows what is actually done in SETENA. Monthly tasks from before LAST month can't be done any more:
-// they are history (shown in the calendar and the Línea de tiempo as «sin anotación»), not pending work.
+// The app follows what is actually done in SETENA. A monthly inspección / bitácora not done in its month is
+// replaced by the next month's (v77, the user's dad: «didn't do November's, now it's December: December's
+// replaces it, November is no longer due»). From the 1st of the next month it is history (calendar and
+// Línea de tiempo: «no se hizo»), not pending work.
 // A Regencia stays pending until the next one is due; after that it is history too.
-/** First month whose tasks are still pending work: last month. */
-export const liveMonth = (today: string) => addMonths(`${today.slice(0, 7)}-01`, -1).slice(0, 7);
+/** First month whose tasks are still pending work: this month. */
+export const liveMonth = (today: string) => today.slice(0, 7);
 export const monthLive = (mk: string, today: string) => mk >= liveMonth(today);
 export const regenciaLive = (b: Project, key: string, today: string) => regenciaDue(b, addMonths(key, 6)) > today;
 
@@ -68,7 +70,14 @@ export function monthlyDueAuto(b: Project, mk: string): string {
 /** Due date of the month's Informe Regencial: the one adjusted by hand, or the automatic one. */
 export const monthlyDue = (b: Project, mk: string): string => b.deliveries?.[`m:${mk}`]?.due ?? monthlyDueAuto(b, mk);
 /** Due date of a Regencia (key = automatic date): the one adjusted by hand, or the automatic one. */
-export const regenciaDue = (b: Project, key: string): string => b.deliveries?.[`r:${key}`]?.due ?? key;
+/** A regencia covers 6 months and is handed in at most 10 days after its period ends: due the 10th of the month
+ *  after the period. Counted from the opening (the period starts the month after it, so it ends in the key's month:
+ *  opened 29 Apr → May–Oct → due 10 Nov), or the date moved by hand / by the app (`due`: the periods restart after
+ *  the last regencia found, regenciaShift). */
+export const regenciaDueAuto = (key: string): string => `${addMonths(`${key.slice(0, 7)}-01`, 1).slice(0, 7)}-10`;
+/** Where a semester lives in the folders: its own month (key), or the month it was moved to by hand / by the app. */
+export const regenciaAnchor = (b: Project, key: string): string => b.deliveries?.[`r:${key}`]?.due ?? key;
+export const regenciaDue = (b: Project, key: string): string => b.deliveries?.[`r:${key}`]?.due ?? regenciaDueAuto(key);
 
 export const uploadedIn = (b: Project, mk: string) => b.uploads.includes(mk);
 export const visitedIn = (b: Project, mk: string) => b.visits.includes(mk);

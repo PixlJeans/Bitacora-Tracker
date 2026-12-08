@@ -4,8 +4,8 @@
 //   Proyectos/<Código - Nombre>/<Año>/<MM - Mes>/Regencias/    ← the Regencia documents (Word / PDF)
 //   Proyectos/<Código - Nombre>/<Año>/<MM - Mes>/Notas de recibido/ ← the receipt SETENA sends for a Regencia
 import type { Project } from './types';
-import { inspectionDate, regenciaDue, regenciaDueDates } from './schedule';
-import { addMonths, daysInMonth, fromISO } from './dates';
+import { inspectionDate, regenciaAnchor, regenciaDueDates } from './schedule';
+import { addMonths, fromISO } from './dates';
 
 const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 
@@ -19,7 +19,7 @@ export const projectFolder = (b: Pick<Project, 'code' | 'name'>) => `Proyectos/$
 
 /** Regencia whose (possibly moved) date falls in month `ym`, if any. */
 export function regenciaKeyFor(b: Project, ym: string): string | null {
-  const k = regenciaDueDates(b, b.openedOn, addMonths(`${ym}-01`, 7)).find(x => regenciaDue(b, x).slice(0, 7) === ym);
+  const k = regenciaDueDates(b, b.openedOn, addMonths(`${ym}-01`, 7)).find(x => regenciaAnchor(b, x).slice(0, 7) === ym);
   return k ? `r:${k}` : null;
 }
 
@@ -29,7 +29,7 @@ export function regenciaKeyNear(b: Project, date: string): string | null {
   const t = fromISO(date).getTime();
   let best: string | null = null, bestD = 184 * 864e5;
   for (const k of regenciaDueDates(b, b.openedOn, addMonths(date, 13))) {
-    const d = Math.abs(fromISO(regenciaDue(b, k)).getTime() - t);
+    const d = Math.abs(fromISO(regenciaAnchor(b, k)).getTime() - t);
     if (d <= bestD) { best = k; bestD = d; }
   }
   return best ? `r:${best}` : null;
@@ -61,6 +61,33 @@ export function regenciaKeyForPeriod(b: Project, period: string | undefined): st
   return best ? `r:${best}` : null;
 }
 
+/** First month of a regencia's period: «Mayo 2022 - Octubre 2023» → 2022-05 · «Noviembre - Abril 2024» → 2023-11 ·
+ *  «Abril - Mayo del 2022» → 2022-04. null if it can't be read. */
+export function periodStart(period: string | undefined): string | null {
+  if (!period) return null;
+  const words: string[] = period.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().match(/[a-z]+|\d{4}/g) ?? [];
+  const months = words.filter(w => MONTH_NUM[w]), years = words.filter(w => /^\d{4}$/.test(w));
+  if (!months.length || !years.length) return null;
+  const m0 = MONTH_NUM[months[0]], m1 = MONTH_NUM[months[months.length - 1]];
+  // the year written right after the first month, else the only year (one year back if the months wrap around)
+  const i = words.indexOf(months[0]), y0 = /^\d{4}$/.test(words[i + 1] ?? '') ? Number(words[i + 1]) : Number(years[years.length - 1]) - (years.length === 1 && m0 > m1 ? 1 : 0);
+  return `${y0}-${String(m0).padStart(2, '0')}`;
+}
+
+/** EVERY Regencia a regencia document covers: the one of the end of its period (regenciaKeyForPeriod) and, when the
+ *  period is longer (e.g. «Mayo 2022 - Octubre 2023», handed in late for several semesters), each semester whose
+ *  due date falls inside it. Oldest first. */
+export function regenciaKeysForPeriod(b: Project, period: string | undefined): string[] {
+  const last = regenciaKeyForPeriod(b, period);
+  if (!last) return [];
+  const start = periodStart(period), end = periodEnd(period);
+  if (!start || !end || monthsBetween(start, end) < 8) return [last];
+  // a semester is inside when its own due month is at least 5 months after the period starts (it has ~6 months in it)
+  const from = addMonths(`${start}-01`, 5).slice(0, 7);
+  const keys = regenciaDueDates(b, `${from}-01`, last.slice(2)).filter(k => k.slice(0, 7) >= from && `r:${k}` < last).map(k => `r:${k}`);
+  return [...new Set([...keys, last])];
+}
+
 /** Months from 'YYYY-MM' a to b. */
 const monthsBetween = (a: string, b: string) => (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + (+b.slice(5, 7) - +a.slice(5, 7));
 
@@ -77,15 +104,15 @@ export function regenciaShift(b: Project, until: string): Record<string, string>
     if (k && end && k > lastKey) { lastKey = k; lastEnd = end; }
   }
   if (!lastKey) return {};
+  // the next period starts the month after the last one found ends; each is due the 10th of the month after it
+  // ends (a key's own month is the month right after its automatic period)
   const shift = monthsBetween(lastKey.slice(0, 7), lastEnd);
   if (!shift) return {};
-  const day = Number(b.openedOn.slice(8, 10)) || 1;
   const out: Record<string, string> = {};
   for (const k of regenciaDueDates(b, addMonths(`${lastKey.slice(0, 7)}-01`, 1), until)) {
     if (k <= lastKey) continue;
-    const m = addMonths(`${k.slice(0, 7)}-01`, shift).slice(0, 7);
-    const [y, mo] = m.split('-').map(Number);
-    out[k] = `${m}-${String(Math.min(day, daysInMonth(y, mo - 1))).padStart(2, '0')}`;
+    // its period ends `shift` months later than counted from the opening; due the 10th of the month after
+    out[k] = `${addMonths(`${k.slice(0, 7)}-01`, shift + 1).slice(0, 7)}-10`;
   }
   return out;
 }
@@ -117,7 +144,7 @@ const monthFolder = (ym: string) => {
  *  'm:YYYY-MM' → <month of the inspection>/Fotos · 'r:YYYY-MM-DD' → <month of the Regencia>/Regencias · 's:start' → Inicio de obras. */
 export function deliveryFolder(b: Project, key: string): string {
   if (key.startsWith('m:')) return `${projectFolder(b)}/${monthFolder(inspectionDate(b, key.slice(2)).slice(0, 7))}/Fotos`;
-  if (key.startsWith('r:')) return `${projectFolder(b)}/${monthFolder(regenciaDue(b, key.slice(2)).slice(0, 7))}/Regencias`;
+  if (key.startsWith('r:')) return `${projectFolder(b)}/${monthFolder(regenciaAnchor(b, key.slice(2)).slice(0, 7))}/Regencias`;
   return `${projectFolder(b)}/Inicio de obras`;
 }
 

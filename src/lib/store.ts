@@ -3,7 +3,7 @@
 // persists to disk (with a short delay) and reschedules the native reminders.
 
 import { useSyncExternalStore } from 'react';
-import type { AppData, Attachment, Delivery, EntryType, ImportRow, LogEntry, Project, ProjectLocation, ReminderKind, SetenaInfo, Closure, ClosureStep, Settings, Status, Step } from './types';
+import type { AppData, Attachment, Delivery, EntryType, ImportRow, LogEntry, Project, ProjectLocation, ReminderKind, SetenaInfo, Closure, ClosureStep, Settings, Status, Step, Trip } from './types';
 import { DEFAULT_LABELS, emptyDelivery } from './types';
 import { backend, esWeb } from './backend';
 import { computeReminders, deliveryKeyForDate, monthForVisit, pendingBefore } from './schedule';
@@ -126,7 +126,7 @@ function normDocs(o: any): NonNullable<Project['docs']> {
     // everything read from the PDF is kept, so nothing has to be read again after a restart
     out[k] = JSON.parse(JSON.stringify({ kind: v.kind, final: v.final ? true : undefined, ira: s(v.ira), expediente: s(v.expediente), period: s(v.period), number: s(v.number),
       project: t(v.project), place: t(v.place), lat: n(v.lat), lng: n(v.lng), noPlace: v.noPlace ? true : undefined,
-      clientSigned: iso(v.clientSigned), clientName: t(v.clientName), regenteSigned: iso(v.regenteSigned), noSig: v.noSig ? true : undefined, sigV: n(v.sigV),
+      clientSigned: iso(v.clientSigned), clientName: t(v.clientName), regenteSigned: iso(v.regenteSigned), noSig: v.noSig ? true : undefined, sigV: n(v.sigV), recV: n(v.recV),
       ocr: n(v.ocr), validFrom: iso(v.validFrom), validTo: iso(v.validTo), uploadedIn: s(v.uploadedIn), misfiled: v.misfiled ? true : undefined, movedTo: s(v.movedTo), closingRejected: v.closingRejected ? true : undefined, placed: !!v.placed }));
   }
   return out;
@@ -160,7 +160,9 @@ export function normalize(raw: any): AppData {
     radiusKm: Number(pick(s, 'radiusKm', 'radioKm')) > 0 ? Number(pick(s, 'radiusKm', 'radioKm')) : DEFAULT_SETTINGS.radiusKm,
     home: s.home && Number.isFinite(Number(s.home.lat)) && Number.isFinite(Number(s.home.lng)) ? { lat: Number(s.home.lat), lng: Number(s.home.lng), text: String(s.home.text || '') } : null,
     roundTrip: s.roundTrip ?? true,
-    look: Number(s.look) || 0
+    look: Number(s.look) || 0,
+    ...(typeof s.tripPeople === 'string' ? { tripPeople: s.tripPeople } : {}),
+    ...(Array.isArray(s.tripBring) ? { tripBring: s.tripBring.filter((x: unknown) => typeof x === 'string' && x.trim()).slice(0, 40) } : {})
   };
   // v52: one-time switch to the SETENA look (light + SETENA blue); can be changed back in Ajustes
   if ((d.settings.look ?? 0) < 1) { d.settings.theme = 'light'; d.settings.accent = '#007dc4'; d.settings.look = 1; }
@@ -250,6 +252,10 @@ export function normalize(raw: any): AppData {
           id: typeof e.id === 'string' ? e.id : null, date: e.date, time: typeof e.time === 'number' ? e.time : null,
           author: typeof e.author === 'string' ? e.author : '', text: typeof e.text === 'string' ? e.text : '',
           files: Array.isArray(e.files) ? e.files.filter((f: unknown) => typeof f === 'string') : [] })) } : {}),
+        ...(b.myDocs && typeof b.myDocs === 'object' && !Array.isArray(b.myDocs) ? { myDocs: Object.fromEntries(Object.entries<any>(b.myDocs).filter(([, v]) => v && typeof v.path === 'string').map(([k, v]) => [k, JSON.parse(JSON.stringify({
+          path: v.path, kind: ['regencia', 'receipt'].includes(v.kind) ? v.kind : 'other', ira: typeof v.ira === 'string' ? v.ira : undefined, period: typeof v.period === 'string' ? v.period : undefined,
+          clientSigned: isoDate(v.clientSigned) ?? undefined, regenteSigned: isoDate(v.regenteSigned) ?? undefined,
+          keys: Array.isArray(v.keys) ? v.keys.filter((x: unknown) => typeof x === 'string' && /^r:\d{4}-\d{2}-\d{2}$/.test(x as string)) : [], addedOn: isoDate(v.addedOn) || todayISO() }))])) } : {}),
         ...(b.setenaPhotos && typeof b.setenaPhotos === 'object' ? { setenaPhotos: Object.fromEntries(Object.entries(b.setenaPhotos).filter(([k, v]) => isoDate(k) && Number(v) > 0).map(([k, v]) => [k, Number(v)])) } : {})
       };
       // Older data: projects imported without a date got the import day as their opening date.
@@ -258,7 +264,23 @@ export function normalize(raw: any): AppData {
         && !x.regencias.length && !Object.keys(x.deliveries ?? {}).length) x.noOpeningDate = true;
       return x;
     });
+  // 🧭 Salidas (field trips)
+  const ids = new Set(d.projects.map(b => b.id));
+  if (Array.isArray(raw.trips)) d.trips = normTrips(raw.trips, ids);
   return d;
+}
+
+function normTrips(raw: any[], projectIds: Set<string>): Trip[] {
+  const str = (v: any, max = 5000) => typeof v === 'string' ? v.slice(0, max) : '';
+  return raw.filter(t => t && isoDate(t.date)).map((t: any): Trip => ({
+    id: String(t.id || uid()), date: isoDate(t.date)!, time: /^\d{2}:\d{2}$/.test(t.time ?? '') ? t.time : '',
+    title: str(t.title, 120), people: str(t.people, 120), meet: str(t.meet, 200),
+    stops: Array.isArray(t.stops) ? t.stops.filter((s: any) => s && projectIds.has(String(s.projectId)))
+      .map((s: any) => ({ id: String(s.id || uid()), projectId: String(s.projectId), done: !!s.done, notes: str(s.notes) })) : [],
+    bring: Array.isArray(t.bring) ? t.bring.filter((x: any) => x && typeof x.text === 'string' && x.text.trim())
+      .map((x: any) => ({ id: String(x.id || uid()), text: str(x.text, 120), done: !!x.done })) : [],
+    notes: str(t.notes, 20000), finishedOn: isoDate(t.finishedOn), createdOn: isoDate(t.createdOn) || todayISO()
+  }));
 }
 
 // ---------- Persistencia ----------
@@ -343,6 +365,30 @@ export async function start() {
   if (!esWeb) void relocateFiles();
 }
 
+/** Copies everything typed (general, project, month/regencia, trip notes) from `now` into the restored `old`. */
+export function keepTypedText(old: AppData, now: AppData): AppData {
+  old.notes = now.notes;
+  for (const n of now.projects) {
+    const o = old.projects.find(x => x.id === n.id);
+    if (!o) continue;
+    o.notes = n.notes;
+    for (const [k, e] of Object.entries(n.deliveries ?? {})) {
+      if (!e.notes && !o.deliveries?.[k]?.notes) continue;
+      o.deliveries = o.deliveries ?? {};
+      o.deliveries[k] = { ...(o.deliveries[k] ?? emptyDelivery()), notes: e.notes };
+    }
+  }
+  // trips: their texts (notes, checklist, stop notes) stay as typed
+  if (now.trips) {
+    old.trips = (old.trips ?? []).map(t => {
+      const n = now.trips!.find(x => x.id === t.id);
+      if (!n) return t;
+      return { ...t, notes: n.notes, stops: t.stops.map(s => ({ ...s, notes: n.stops.find(y => y.id === s.id)?.notes ?? s.notes })) };
+    });
+  }
+  return old;
+}
+
 // ---------- Undo (Ctrl+Z), same as in Cognose ----------
 const stack: string[] = [];
 export const Undo = {
@@ -353,7 +399,8 @@ export const Undo = {
   pop(): boolean {
     const s = stack.pop();
     if (!s) return false;
-    data = JSON.parse(s);
+    // notes are saved as you type, without an undo step: undoing a check must not take them back
+    data = keepTypedText(JSON.parse(s), data);
     emit(); persist(); reschedule();
     return true;
   },

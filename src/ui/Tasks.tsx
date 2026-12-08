@@ -13,6 +13,7 @@ import { SetenaFeed } from './SetenaFeed';
 import { ClosureTasks, FileAlerts } from './Closure';
 import { fileAlerts } from '../lib/closure';
 import { appOnly } from '../lib/setenaMatch';
+import { NextTripBanner } from './Trips';
 
 const WEEKDAYS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 const SHOW_LATE = 12;
@@ -60,7 +61,8 @@ function RegRow({ steps, today }: { steps: ReportTask[]; today: string }) {
     const idx = REG_STEPS.findIndex(x => x.kind === s.kind);
     setDone(REG_STEPS.slice(0, idx + 1).map(x => x.kind));
     setTimeout(() => {
-      markStep(t.b.id, t.key, s.step, t.date <= today ? t.date : today);
+      // a regencia is done the day it is really done (late ones too: SETENA receives it that day)
+      markStep(t.b.id, t.key, s.step, today);
       toast(`✓ ${t.b.code}: ${REPORT_LABEL[s.kind].replace(/^\S+\s/, '')}`, true);
     }, 250);
   };
@@ -70,7 +72,7 @@ function RegRow({ steps, today }: { steps: ReportTask[]; today: string }) {
   return (
     <div className={`tk-row tk-reg ${all ? 'done' : ''} ${days < 0 ? 'late' : ''}`}>
       <div className="tk-steps">
-        <span className="tk-what">🗂️ Regencia</span>
+        <span className="tk-what">🗂️ Regencia{days < 0 && <b className="tk-prio" title="Pasaron más de 10 días desde que terminó su periodo: hacerla primero">🔥 prioridad</b>}</span>
         {REG_STEPS.map(x => {
           const s = steps.find(y => y.kind === x.kind);
           const on = !s || done.includes(x.kind);
@@ -131,7 +133,10 @@ export function TasksView({ d }: { d: AppData }) {
   const toggleAlerts = () => setShowAlerts(v => { try { localStorage.setItem('bt_tk_alerts', v ? '0' : '1'); } catch { /* */ } return !v; });
   const res = reportTasks(d, today, addDays(today, 30));
   const { noDate } = res;
-  const overdue = res.overdue.filter(t => passes(filter, t)), upcoming = res.upcoming.filter(t => passes(filter, t));
+  // late regencias first: more than 10 days after their period ended, they are the priority
+  const isReg = (t: ReportTask) => t.key.startsWith('r:');
+  const late0 = res.overdue.filter(t => passes(filter, t));
+  const overdue = [...late0.filter(isReg), ...late0.filter(t => !isReg(t))], upcoming = res.upcoming.filter(t => passes(filter, t));
   const week = upcoming.filter(t => t.date <= addDays(today, 6));
   const later = upcoming.filter(t => t.date > addDays(today, 6));
 
@@ -214,6 +219,7 @@ export function TasksView({ d }: { d: AppData }) {
           {FILTERS.map(f => <button type="button" key={f.id} className={filter === f.id ? 'on' : ''} title={f.title} aria-pressed={filter === f.id} onClick={() => pick(f.id)}>{f.label}</button>)}
         </div>
       </div>
+      <NextTripBanner d={d} />
       {section('📅 Esta semana', 'week', week, filter === 'all' ? 'Nada para esta semana.' : 'Nada de esto para esta semana.')}
       {section('⚠️ Atrasadas', 'late', overdue, 'Nada atrasado. ✓', allLate ? undefined : SHOW_LATE)}
       {filter === 'all' && <ClosureTasks d={d} />}

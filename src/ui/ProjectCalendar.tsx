@@ -7,11 +7,12 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Project } from '../lib/types';
 import { isActiveProject } from '../lib/types';
 import { hasSchedule } from '../lib/schedule';
-import { regenciaRows, monthRows, nextDates, type RegRow, type MonthRow, type RowState } from '../lib/projectDates';
+import { regenciaRows, monthRows, nextDates, expectedPeriod, type RegRow, type MonthRow, type RowState } from '../lib/projectDates';
 import { fromISO, longDate, todayISO } from '../lib/dates';
 import { DeliveryCard, StartLetter } from './Delivery';
 import { markStep } from '../lib/store';
 import { toast } from './core';
+import { MyRegenciasButton } from './MyRegencias';
 import type { Step } from '../lib/types';
 
 type Change = Partial<Pick<Project, 'uploads' | 'visits' | 'regencias'>>;
@@ -19,7 +20,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
 /** «14 may 26» — always with the year: these lists span years. */
 const d3 = (iso: string | null | undefined) => { if (!iso) return ''; const d = fromISO(iso); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${String(d.getFullYear()).slice(2)}`; };
 const monthLabel = (mk: string) => `${MONTHS[+mk.slice(5, 7) - 1]} ${mk.slice(0, 4)}`;
-const STATE: Record<RowState, string> = { done: 'hecha', late: 'atrasada', soon: 'pronto', future: 'pendiente', history: 'sin registro' };
+const STATE: Record<RowState, string> = { done: 'hecha', late: 'atrasada', soon: 'pronto', future: 'pendiente', history: 'no se hizo' };
 
 /** A date cell. Not done yet + `mark` → a small «✓ marcar» button right there (no need to open the row). */
 function Cell({ date, due, state, mark, label }: { date: string | null; due?: string | null; state: RowState; mark?: () => void; label?: string }) {
@@ -63,14 +64,17 @@ export function ProjectCalendar({ b, live = false }: { b: Project; onChange?: (c
         onClick={() => k && live && pick(k)} title={k && live ? 'Abrir: marcar pasos o cambiar la fecha' : r.note}>
         <td className="pd-what">
           <b>{r.ira ?? (r.key ? 'Regencia' : 'Informe')}</b>
-          <small>{r.period ? `Periodo ${r.period}` : r.key ? `semestre del ${d3(r.key)}` : r.note}</small>
+          <small>{r.period ? `Periodo ${r.period}` : r.key && r.expected ? `Periodo ${r.expected}` : r.key ? `semestre del ${d3(r.key)}` : r.note}</small>
           {r.key && r.note && <small className="pd-warn">{r.note}</small>}
+          {r.files && r.files.length > 0 && <span className="pd-files">{r.files.map(f => <small key={f}>{f}</small>)}</span>}
         </td>
         <Cell date={r.letter} state={r.state} label="la elaboración" mark={k ? markFn(k, 'letter', null, 'elaboración', r.state) : undefined} />
         <Cell date={r.signed} state={r.state} label="la firma del cliente" mark={k ? markFn(k, 'signed', null, 'firma del cliente', r.state) : undefined} />
         <Cell date={r.uploaded} due={r.due} state={r.state} label="la subida" mark={k ? markFn(k, 'uploaded', r.state === 'late' ? today : null, 'regencia subida', r.state) : undefined} />
         <Cell date={r.received} state={r.state} label="la nota de recibido" mark={k && r.uploaded ? markFn(k, 'received', null, 'nota de recibido', 'soon') : undefined} />
-        <td><span className={`pd-st ${r.key ? r.state : 'done'}`} title={r.key ? undefined : r.note}>{r.key ? STATE[r.state] : r.final ? 'final' : 'extra'}</span></td>
+        {/* SETENA gave its nota de recibido but it isn't in the bitácora: not «sin registro», it was handed in */}
+        <td><span className={`pd-st ${r.key ? (r.received && !r.uploaded ? 'soon' : r.state) : 'done'}`} title={r.key ? (r.received && !r.uploaded ? 'SETENA la recibió (nota de recibido); falta subirla a la bitácora' : undefined) : r.note}>
+          {r.key ? (r.received && !r.uploaded ? 'recibida · falta subir' : STATE[r.state]) : r.final ? 'final' : 'extra'}</span></td>
       </tr>
     );
   };
@@ -92,14 +96,14 @@ export function ProjectCalendar({ b, live = false }: { b: Project; onChange?: (c
       {active && (
         <div className="pd-next">
           <span>🚗 {next.insp && next.insp < today ? 'Inspección atrasada, debía' : 'Próxima inspección'}: <b className={next.insp && next.insp < today ? 'pd-late' : ''}>{next.insp ? longDate(next.insp) : '—'}</b></span>
-          <span>🗂️ {next.reg?.state === 'late' ? 'Regencia atrasada, debía' : 'Próxima regencia'}: <b className={next.reg?.state === 'late' ? 'pd-late' : ''}>{next.reg ? longDate(next.reg.due!) : '—'}</b>{next.reg && <small className="muted"> (semestre del {d3(next.reg.key)})</small>}</span>
+          <span>🗂️ {next.reg?.state === 'late' ? 'Regencia atrasada, debía' : 'Próxima regencia'}: <b className={next.reg?.state === 'late' ? 'pd-late' : ''}>{next.reg ? longDate(next.reg.due!) : '—'}</b>{next.reg && <small className="muted"> (periodo {expectedPeriod(next.reg.due!)})</small>}</span>
         </div>
       )}
       {live && isActiveProject(b) && b.openedOn.slice(0, 7) >= today.slice(0, 7) && <StartLetter b={b} />}
 
       {regs.length > 0 && (
         <section className="pd-sec">
-          <h4>🗂️ Regencias <small className="muted">— las fechas reales de cada una (de los PDF y de SETENA, o marcadas a mano)</small></h4>
+          <h4>🗂️ Regencias <small className="muted">— las fechas reales de cada una (de los PDF y de SETENA, o marcadas a mano)</small>{live && <MyRegenciasButton b={b} />}</h4>
           <div className="pd-scroll"><table className="pd-table">
             <thead><tr><th>Regencia</th><th>Elaboración</th><th>Firma cliente</th><th>Subida a SETENA</th><th>Nota de recibido</th><th></th></tr></thead>
             <tbody>{shownRegs.map(regRow)}</tbody>

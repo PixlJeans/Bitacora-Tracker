@@ -23,8 +23,9 @@ assert.equal(monthlyDue(e, '2026-02'), '2026-02-28', 'day 31 → end of February
 assert(!dueInMonth(bC, '2026-03'), 'closing request = finished: no monthly delivery');
 assert(!dueInMonth(c, '2026-03') && !dueInMonth(f, '2026-03'), 'finished and archived: none');
 // informe regencial
-assert.equal(nextRegencia(a, '2026-06-10')!.due, '2026-07-15');
-assert.equal(nextRegencia(a, '2026-06-10')!.from, '2026-06-15');
+// opened 15 Jan: period February–July, due by 10 August (10 days after it ends)
+assert.equal(nextRegencia(a, '2026-06-10')!.due, '2026-08-10');
+assert.equal(nextRegencia(a, '2026-06-10')!.from, '2026-07-10');
 assert.equal(nextRegencia(c, '2026-06-10'), null);
 const t = new Date(2026, 5, 10, 12).getTime();
 const av = computeReminders(d, t);
@@ -32,18 +33,20 @@ assert(av.some(x => x.key === 'm:a:2026-06') && !av.some(x => x.ref === 'b'));
 assert(!av.some(x => x.ref === 'c' || x.ref === 'f'), 'no reminders for finished/archived');
 const m = av.find(x => x.key === 'm:a:2026-06')!;
 assert.equal(new Date(m.at).getDate(), 15); assert.equal(new Date(m.at).getHours(), 7);
-assert.equal(new Date(av.find(x => x.key.startsWith('i:a:2026-07-15'))!.at).toDateString(), new Date(2026, 5, 15).toDateString());
+assert.equal(new Date(av.find(x => x.key.startsWith('i:a:2026-07-15'))!.at).toDateString(), new Date(2026, 6, 10).toDateString());
 // month states (calendar)
 a.uploads.push('2026-04'); a.visits.push('2026-04'); a.uploads.push('2026-05');
 assert.equal(monthState(a, '2026-01', '2026-06-20'), 'outside');
 // v52: tasks from before last month are history («missed»), not pending work
 assert.equal(monthState(a, '2026-03', '2026-06-20'), 'missed');
 const r = reportTasks(d, '2026-06-20', '2026-06-30');
-assert.deepEqual([...new Set(r.overdue.filter(x => x.b.id === 'a').map(x => x.month))], ['2026-05', '2026-06'], 'only last month and this month are late');
-assert.equal(taskColumns(a, '2026-06-20').inspection.behind, 2, 'May + June inspections behind, not Feb–Mar');
+// v77: a month not done is replaced by the next one: on 20 June only June is late (May is history)
+assert.deepEqual([...new Set(r.overdue.filter(x => x.b.id === 'a').map(x => x.month))], ['2026-06'], 'only this month is late');
+assert.equal(taskColumns(a, '2026-06-20').inspection.behind, 1, 'June inspection behind, May was replaced');
 // a Regencia stays pending until the next one is due
 assert.equal(nextRegencia(a, '2026-12-20')!.key, '2026-07-15');
-assert.equal(nextRegencia(a, '2027-01-20')!.key, '2027-01-15', 'July 2026 regencia became history once January 2027 was due');
+assert.equal(nextRegencia(a, '2027-01-20')!.key, '2026-07-15', 'still pending until the next one is due (10 Feb 2027)');
+assert.equal(nextRegencia(a, '2027-02-20')!.key, '2027-01-15', 'July 2026 regencia became history once the next one was due');
 assert.equal(monthState(a, '2026-04', '2026-06-20'), 'done');
 assert.equal(monthState(a, '2026-05', '2026-06-20'), 'partial');
 assert.equal(monthState(a, '2026-06', '2026-06-10'), 'today');

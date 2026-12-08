@@ -11,7 +11,7 @@ import type { Project, Status, ProjectLocation } from '../lib/types';
 import { STATUSES, isActiveProject, isFinished } from '../lib/types';
 import { codeExists, getData, mutate, labelForStatus, archive, useAppData, setProjectNotes } from '../lib/store';
 import { normalizeCode, isValidCode } from '../lib/parser';
-import { nextRegencia, openingFrom, pendingBefore, monthsSinceOpening, dueInMonth } from '../lib/schedule';
+import { openingFrom, pendingBefore, monthsSinceOpening, dueInMonth } from '../lib/schedule';
 import { mapLink, parseCoordinates } from '../lib/geo';
 import { gpsComun } from '../lib/exif';
 import { backend } from '../lib/backend';
@@ -20,6 +20,8 @@ import { ProjectCalendar } from './ProjectCalendar';
 import { projectFolder } from '../lib/folders';
 import { agoText, daysSince } from '../lib/setenaInfo';
 import { MonthNote, NoteBox } from './Delivery';
+import { createTrip } from './Trips';
+import { upcomingTrips, tripTitle, nextTripDay } from '../lib/trips';
 import { Ic, openModal, closeModal, confirmDialog, toast, setCloseGuard, requestClose } from './core';
 import { openSettings } from './Settings';
 
@@ -49,8 +51,6 @@ export function openEditor(b?: Project, initial?: Partial<Project>, initialTab: 
 
 function ProjectEditor({ b, initial: initial, initialTab: initialTab }: { b?: Project; initial?: Partial<Project>; initialTab: Tab }) {
   const [tab, setTab] = useState(initialTab);
-  // the less used tabs live behind «Más ▾» (shown when one of them is open)
-  const [more, setMore] = useState(initialTab === 'timeline' || initialTab === 'setena' || initialTab === 'location');
   const [editFields, setEditFields] = useState(false);
   const d = useAppData();
   // Deliveries, steps, log entries and photos are saved immediately: always read from the live data
@@ -71,24 +71,23 @@ function ProjectEditor({ b, initial: initial, initialTab: initialTab }: { b?: Pr
   // keys 1–5: the project's tabs (not while typing in a field)
   useEffect(() => {
     if (!b) return;
-    const order: Tab[] = ['details', 'timeline', 'setena', 'notes', 'location'];
+    const order: Tab[] = ['details', 'notes', 'timeline', 'setena', 'location'];
     const k = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).closest('input:not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable]')) return;
       const i = '12345'.indexOf(e.key);
-      if (i >= 0 && e.key.length === 1) { e.preventDefault(); setTab(order[i]); if (i === 1 || i === 2 || i === 4) setMore(true); }
+      if (i >= 0 && e.key.length === 1) { e.preventDefault(); setTab(order[i]); }
     };
     document.addEventListener('keydown', k);
     return () => document.removeEventListener('keydown', k);
   }, [b]);
   const set = <K extends keyof Project>(k: K, v: Project[K]) => setF(x => ({ ...x, [k]: v }));
+  // the form's own fields (code, name, status…) come from `f`; everything else is always the live data
   const view: Project = live ? {
-    ...f, uploads: live.uploads, visits: live.visits, regencias: live.regencias, deliveries: live.deliveries,
-    entries: live.entries, location: locTouched ? f.location : live.location
-  } : f;
+    ...live, ...Object.fromEntries(SAVED.map(k => [k, f[k]])), location: locTouched ? f.location : live.location
+  } as Project : f;
   const setLoc = (u: ProjectLocation | null) => { setLocTouched(true); set('location', u); };
 
   const day = fromISO(f.openedOn).getDate();
-  const nextReg = nextRegencia(view, today);
   const matchBad = (() => { if (!b) return 0; const s = matchSummary(view); return s.missing + s.only; })();
   const monthStart = `${today.slice(0, 7)}-01`;
   const behind = live ? pendingBefore(live, monthStart).length : 0;
@@ -102,11 +101,12 @@ function ProjectEditor({ b, initial: initial, initialTab: initialTab }: { b?: Pr
     if (!f.openedOn) return setErr('Falta la fecha de apertura.');
     if (codeExists(code, f.id)) return setErr(`Ya existe una bitácora con el número ${code}.`);
     // Log entries are saved right away in the «Bitácora» tab: don't overwrite them with the form's copy
+    // Only the form's fields are written: notes, steps, SETENA data, docs… stay as they are now (saved at once)
     const current = getData().projects.find(x => x.id === f.id);
     const result: Project = current ? {
-      ...f, code: code, name: name, notes: current.notes, entries: current.entries, uploads: current.uploads, visits: current.visits,
-      regencias: current.regencias, deliveries: current.deliveries, location: locTouched ? f.location ?? null : current.location ?? null
-    } : { ...f, code: code, name: name };
+      ...current, ...Object.fromEntries(SAVED.map(k => [k, f[k]])), code: code, name: name,
+      location: locTouched ? f.location ?? null : current.location ?? null
+    } as Project : { ...f, code: code, name: name };
     mutate(dd => {
       const i = dd.projects.findIndex(x => x.id === f.id);
       if (i >= 0) dd.projects[i] = result; else dd.projects.push(result);
@@ -127,17 +127,15 @@ function ProjectEditor({ b, initial: initial, initialTab: initialTab }: { b?: Pr
         {b && <button type="button" className="dp-link" title={view.setenaUrl ? 'Abrir la bitácora de este proyecto en SETENA (en tu navegador)' : 'Abrir tus bitácoras en SETENA (en tu navegador). La página de cada proyecto se guarda con «Descargar todo de SETENA».'}
           // in the normal browser: its login (with reCAPTCHA) works and stays open between projects
           onClick={() => backend.openMap(view.setenaUrl ?? 'https://bitacora.setena.go.cr/BitacoraDigital/CargarBitacorasGrid?tipoConsulta=1').catch(e => toast(String(e)))}>🌐 Abrir en SETENA</button>}
+        {b && live && isActiveProject(live) && <TripButton id={b.id} />}
         {b && <button type="button" className="dp-link" title={`Abrir ${projectFolder(b)}`} onClick={() => backend.openSubfolder(projectFolder(b)).catch(e => toast(String(e)))}>📂 Carpeta</button>}
         {b && (
           <div className="ed-tabs" role="tablist">
-            <button type="button" role="tab" className={tab === 'details' ? 'on' : ''} onClick={() => setTab('details')} title="Entregas (1)">📋 Entregas</button>
-            <button type="button" role="tab" className={tab === 'notes' || tab === 'log' ? 'on' : ''} onClick={() => setTab('notes')} title="Notas (4)">📝 Notas</button>
-            {!more && <button type="button" className="tab-more" onClick={() => setMore(true)} title="Línea de tiempo, SETENA y Ubicación">Más ▾{matchBad || !view.location ? <b className="tab-badge">{matchBad || '!'}</b> : null}</button>}
-            {more && <>
-              <button type="button" role="tab" className={`tab-x ${tab === 'timeline' ? 'on' : ''}`} onClick={() => setTab('timeline')} title="Línea de tiempo (2)">🕘 Línea de tiempo</button>
-              <button type="button" role="tab" className={`tab-x ${tab === 'setena' ? 'on' : ''}`} onClick={() => setTab('setena')} title="Cada anotación de SETENA y su pareja en la app (3)">🌐 SETENA{matchBad ? <b className="tab-badge">{matchBad}</b> : null}</button>
-              <button type="button" role="tab" className={`tab-x ${tab === 'location' ? 'on' : ''}`} onClick={() => setTab('location')} title="Ubicación (5)">📍 Ubicación{view.location ? '' : <b className="tab-badge">!</b>}</button>
-            </>}
+            <button type="button" role="tab" className={tab === 'details' ? 'on' : ''} onClick={() => setTab('details')} title="Entregas (1)">📋<span className="tab-lbl"> Entregas</span></button>
+            <button type="button" role="tab" className={tab === 'notes' || tab === 'log' ? 'on' : ''} onClick={() => setTab('notes')} title="Notas (2)">📝<span className="tab-lbl"> Notas</span>{view.notes?.trim() || Object.values(view.deliveries ?? {}).some(e => e.notes?.trim()) ? <i className="dot-has" /> : null}</button>
+            <button type="button" role="tab" className={tab === 'timeline' ? 'on' : ''} onClick={() => setTab('timeline')} title="Historial: línea de tiempo (3)">🕘<span className="tab-lbl"> Historial</span></button>
+            <button type="button" role="tab" className={tab === 'setena' ? 'on' : ''} onClick={() => setTab('setena')} title="Cada anotación de SETENA y su pareja en la app (4)">🌐<span className="tab-lbl"> SETENA</span>{matchBad ? <b className="tab-badge">{matchBad}</b> : null}</button>
+            <button type="button" role="tab" className={tab === 'location' ? 'on' : ''} onClick={() => setTab('location')} title="Ubicación (5)">📍<span className="tab-lbl"> Ubicación</span>{view.location ? '' : <b className="tab-badge">!</b>}</button>
           </div>
         )}
       </div>
@@ -149,7 +147,7 @@ function ProjectEditor({ b, initial: initial, initialTab: initialTab }: { b?: Pr
         <div className="ed-summary">
           <span className={`status-chip status-${f.status}`}>{STATUSES.find(x => x.id === f.status)?.name}</span>
           <span>Apertura <b>{f.noOpeningDate ? '—' : longDate(f.openedOn)}</b></span>
-          {isActiveProject(f) && !f.noOpeningDate && <span className="muted">· tareas el día {day} de cada mes{nextReg ? ` · regencia ${shortDate(nextReg.due)}` : ''}</span>}
+          {isActiveProject(f) && !f.noOpeningDate && <span className="muted">· tareas el día {day} de cada mes</span>}
           {f.setenaStart && f.setenaStart !== f.openedOn && (
             <span className="setena-start" title="Fecha de la primera anotación en la bitácora de SETENA (al final de su página)">
               SETENA: inicio <b>{shortDate(f.setenaStart)} {f.setenaStart.slice(2, 4)}</b>{' '}
@@ -199,7 +197,7 @@ function ProjectEditor({ b, initial: initial, initialTab: initialTab }: { b?: Pr
       {isActiveProject(f) && f.noOpeningDate ? null : isActiveProject(f)
         ? <div className="ed-auto-line muted">{!b && <>📅 Inspección y bitácora el día <b>{day}</b> de cada mes · Regencia cada 6 meses</>}
             {b && live && <><button type="button" className="dp-link" title="Ir al mes de inicio (carta de Inicio de obras)" onClick={() => window.dispatchEvent(new CustomEvent('bt-goto-month', { detail: view.openedOn.slice(0, 7) }))}>🏗️ Inicio de obras{live.deliveries?.['s:start']?.uploaded ? ' ✓' : ''}</button></>}
-            {b && live && behind > 0 && <button type="button" className="dp-link catch-up" title="Las tareas pasadas se marcan solas cuando SETENA tiene su anotación; las demás se revisan en la pestaña SETENA" onClick={() => { setMore(true); setTab('setena'); }}>🌐 {behind} tarea(s) pasada(s) sin anotación en SETENA: revisar</button>}</div>
+            {b && live && behind > 0 && <button type="button" className="dp-link catch-up" title="Las tareas pasadas se marcan solas cuando SETENA tiene su anotación; las demás se revisan en la pestaña SETENA" onClick={() => setTab('setena')}>🌐 {behind} tarea(s) pasada(s) sin anotación en SETENA: revisar</button>}</div>
         : b && inClosure(b) ? <ClosureBox b={d.projects.find(x => x.id === b.id) ?? b} />
         : <p className="ed-auto-line muted">{f.archived ? 'Archivada: sin entregas.' : f.status === 'resigning' ? 'Solicitud de renuncia presentada: ya no genera entregas. Pasa a «Renuncia» sola cuando la página de SETENA lo muestre como (Renuncia) (al descargar de SETENA).' : f.status === 'resigned' ? 'Renuncia del regente: ya no genera entregas (la historia se queda). Ciérrala con 📦 Archivar.' : 'Ya terminó: no genera entregas. Ciérrala con 📦 Archivar.'}</p>}
 
@@ -235,8 +233,14 @@ function ProjectEditor({ b, initial: initial, initialTab: initialTab }: { b?: Pr
           <button type="button" className="modal-btn cancel" onClick={() => setLeave(false)}>Seguir editando</button>
           <button type="button" className="modal-btn cancel danger" onClick={() => closeModal()}>Salir sin guardar</button>
         </div>}
-        <button type="button" className="modal-btn cancel" onClick={requestClose}>Cancelar</button>
-        <button type="submit" className="modal-btn ok">{b ? 'Guardar' : 'Crear bitácora'}</button>
+        {b && !dirty ? <>
+          {/* nothing pending: notes, checks and dates already saved themselves */}
+          <small className="muted ed-saved">✓ Todo guardado</small>
+          <button type="button" className="modal-btn ok" onClick={() => closeModal()}>Listo</button>
+        </> : <>
+          <button type="button" className="modal-btn cancel" onClick={requestClose}>Cancelar</button>
+          <button type="submit" className="modal-btn ok">{b ? 'Guardar cambios' : 'Crear bitácora'}</button>
+        </>}
       </div>
     </form>
   );
@@ -300,6 +304,20 @@ function MissingOpening({ f, onSet }: { f: Project; onSet: (opening: string) => 
       </div>
     </div>
   );
+}
+
+/** «🧭 A la salida»: adds the project to the next planned trip (or a new one on Saturday). */
+function TripButton({ id }: { id: string }) {
+  const d = useAppData();
+  const next = upcomingTrips(d)[0];
+  const inIt = upcomingTrips(d).find(t => t.stops.some(s => s.projectId === id));
+  const go = (tripId: string) => { closeModal(); window.dispatchEvent(new CustomEvent('bt:view', { detail: 'trips' })); setTimeout(() => window.dispatchEvent(new CustomEvent('bt-trip-focus', { detail: tripId })), 60); };
+  if (inIt) return <button type="button" className="dp-link" title="Ver la salida" onClick={() => go(inIt.id)}>🧭 En la salida del {shortDate(inIt.date)}</button>;
+  return <button type="button" className="dp-link" title={next ? `Agregar a «${tripTitle(next)}»` : 'Crear una salida para el sábado con este proyecto'}
+    onClick={() => {
+      if (next) { mutate(dd => { dd.trips?.find(t => t.id === next.id)?.stops.push({ id: uid(), projectId: id, done: false, notes: '' }); }); toast(`🧭 Agregado a la salida del ${shortDate(next.date)}`, true); }
+      else { const tid = createTrip(nextTripDay(todayISO(), true), [id]); toast('🧭 Salida creada para el sábado', true); go(tid); }
+    }}>🧭 {next ? `A la salida del ${shortDate(next.date)}` : 'Planear salida'}</button>;
 }
 
 /** Notes by month: one box per month (newest first), the same notes shown in each month of «Entregas». */

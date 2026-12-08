@@ -28,6 +28,7 @@ export interface DocInfo {
   clientName?: string;      // …and who («LAURA UREÑA ALFARO»)
   regenteSigned?: string;   // date the regente signed it
   noSig?: boolean;          // regencia read for its signatures, and none could be read
+  recV?: number;            // receipts: 1 = the quoted IRA / period were read (v77)
   sigV?: number;            // version of the signature reader that read it (2 = also from the file's signature fields, v61)
   ocr?: number;             // read with OCR (a scan): version of the OCR reader (1 = v68)
   validFrom?: string;       // garantía: «… DEL 10-07-2024 AL 10-07-2025» (only when written like that)
@@ -53,6 +54,9 @@ const codeKey = (c: string) => c.toUpperCase().replace(/\s/g, '');
 /** The guarantee: its documents say so plainly; 93015120210010005107 is the MINAE «Garantías ambientales» account. */
 const GUARANTEE = /Garantias?\s+Ambiental(?:es)?|Garantia\s+(?:de\s+cumplimiento|EXP\b)|Carta\s+de\s+valor|(?:En)?trada\s+de\s*.alor|MINAE[-\s]*SECRETARIA\s+TECN|Otros\s*valores|Seguro\s+(?:de\s+)?caucion|93015120210010005107/i;
 
+/** «Periodo (del Informe de Regencia Ambiental) Mayo 2022 - Octubre 2023» (also «Abril - Mayo del 2022», «Septiembre 2024»). */
+const PERIOD_RE = /Peri[o]do(?: de(?:l)?)?(?: (?:Informe|la))?(?: (?:de )?Regenci(?:a|al))?(?: Ambiental)?\s*:?\s*([A-Za-z]+(?: (?:de(?:l)? )?\d{4})?\s*[-–]\s*[A-Za-z]+(?: (?:de(?:l)? )?\d{4})?|[A-Za-z]+ \d{4})/i;
+
 /** Classifies a document by the text of its first page(s). `code` = the project it was found in. */
 export function classifyDoc(text: string, code: string): DocInfo {
   const t = norm(text);
@@ -63,13 +67,16 @@ export function classifyDoc(text: string, code: string): DocInfo {
   // ---- SETENA's receipt of something filed (first: it quotes what it received) ----
   if (/Recepcion de Correspondencia|Ingreso de Correspondencia|TRAMITE EN LINEA|Correspondencia \d{4,5}-\d{4}/i.test(head)) {
     const n = /(?:Correspondencia|Secuencia)[^\d]{0,80}?(\d{4,5}-\d{4})/i.exec(head)?.[1] ?? /\b(\d{5}-\d{4})\b/.exec(head)?.[1];
-    return JSON.parse(JSON.stringify({ kind: 'receipt', number: n, expediente: exp }));
+    // it quotes what it received: the regencia's IRA number and period, when written («… IRA-II-2023 … Periodo Mayo 2022 - Octubre 2023»)
+    const ira = /\bIRA\s*-\s*([IVX]+)\s*-\s*(\d{4})\b/.exec(head);
+    const per = PERIOD_RE.exec(t.slice(0, 3000));
+    return JSON.parse(JSON.stringify({ kind: 'receipt', number: n, expediente: exp, ira: ira ? `IRA-${ira[1].toUpperCase()}-${ira[2]}` : undefined, period: per ? per[1].replace(/\s*[-–]\s*/, ' - ') : undefined, recV: 1 }));
   }
   // ---- regencia report ----
   // (a receipt also quotes «Informe de Regencia Ambiental IRA-…» as its subject, so the title must OPEN the page)
   if (/^.{0,250}?Informe (?:(?:Final|Consolidado|de|Semestral)\s+){0,3}(?:de\s+)?Regencia Ambiental/i.test(head)) {
     const ira = /\bIRA\s*-\s*([IVX]+)\s*-\s*(\d{4})\b/.exec(head);
-    const per = /Peri[o]do(?: de(?:l)?)?(?: (?:Informe|la))?(?: (?:de )?Regenci(?:a|al))?(?: Ambiental)?\s*:?\s*([A-Za-z]+(?: (?:de(?:l)? )?\d{4})?\s*[-–]\s*[A-Za-z]+(?: (?:de(?:l)? )?\d{4})?|[A-Za-z]+ \d{4})/i.exec(head);
+    const per = PERIOD_RE.exec(head);
     const info: DocInfo = {
       kind: exp && codeKey(exp) !== codeKey(code) ? 'foreign' : 'regencia',
       final: /Final|Consolidado/i.test(head.slice(0, 120)) || undefined,

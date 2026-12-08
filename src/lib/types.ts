@@ -144,6 +144,8 @@ export interface Project {
   setenaUrl?: string;       // its page in the SETENA portal
   setena?: SetenaInfo;      // what its SETENA page says (read with «Descargar todo de SETENA»)
   docs?: Record<string, DocInfo & { placed: boolean }>;
+  /** Regencia PDFs added by hand («📥 Agregar mis regencias»), read for their period: not from SETENA. Key = file name. */
+  myDocs?: Record<string, MyDoc>;
   setenaPhotos?: Record<string, number>;
   setenaLog?: SetenaEntry[]; // every entry of its SETENA bitácora, as SETENA has it (oldest first), from «Descargar de SETENA»
   closure?: Closure;       // closing the project (Solicitud de Cierre): steps checked by hand (null = unchecked by hand); see closure.ts
@@ -187,6 +189,8 @@ export interface Settings {
   home: { lat: number; lng: number; text: string } | null;  // where the routes start (and end)
   roundTrip: boolean;         // the route goes back to the start point
   look?: number;              // visual style version (1 = SETENA style, v52)
+  tripPeople?: string;        // 🧭 Salidas: who usually goes (remembered for the next trip)
+  tripBring?: string[];       // 🧭 Salidas: the usual «qué llevar» list
 }
 
 /** A PDF row inside an import reviewed one by one. */
@@ -210,9 +214,44 @@ export interface ImportSession {
   rows: ImportRow[];
 }
 
+/** One project to visit on a field trip (🧭 Salidas). */
+export interface TripStop {
+  id: string;
+  projectId: string;
+  done: boolean;       // visited
+  notes: string;       // what was seen there: goes into that month's notes when the trip is finished
+}
+/** A field trip (🧭 Salidas): a day out to visit projects, e.g. with Papá. */
+export interface Trip {
+  id: string;
+  date: string;        // YYYY-MM-DD
+  time: string;        // 'HH:MM' meeting time ('' = not set)
+  title: string;       // optional ('' = «Salida del <día>»)
+  people: string;      // who goes (e.g. «Papá»)
+  meet: string;        // where to meet / leave from
+  stops: TripStop[];
+  bring: { id: string; text: string; done: boolean }[];  // what to bring / check before leaving
+  notes: string;       // notes of the whole trip
+  finishedOn: string | null;  // «Terminar salida»: inspections and notes saved into the projects
+  createdOn: string;
+}
+
+/** A regencia PDF added by hand: where it is saved and what it says. */
+export interface MyDoc {
+  path: string;
+  kind: 'regencia' | 'receipt' | 'other';
+  ira?: string;
+  period?: string;
+  clientSigned?: string;
+  regenteSigned?: string;
+  keys: string[];        // the semesters («r:…») its period covers
+  addedOn: string;
+}
+
 export interface AppData {
   version: 4;
   notes?: string;      // general notes (📝 Notas on the home screen), not tied to a project
+  trips?: Trip[];      // 🧭 Salidas: field trips
   importSession: ImportSession | null;
   projects: Project[];
   labels: Label[];

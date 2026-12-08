@@ -107,7 +107,7 @@ export function Help() {
           <button role="menuitem" onClick={() => { menu = false; emit(); openSettings('appearance'); }}>
             <span>🎨</span><div><b>Color y modo claro / oscuro</b><small>Personaliza la apariencia</small></div></button>
           <button role="menuitem" onClick={() => { menu = false; emit(); openSettings('shortcuts'); }}>
-            <span>⌨️</span><div><b>Atajos de teclado</b><small>1–4, N, /, ? …</small></div></button>
+            <span>⌨️</span><div><b>Atajos de teclado</b><small>1–5, N, /, ? …</small></div></button>
         </div>
       )}
 

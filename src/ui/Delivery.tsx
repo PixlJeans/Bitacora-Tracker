@@ -91,7 +91,7 @@ export function CheckRow({ b, itemKey: key, step, name, date, auto, today, onMov
   // already history (v53): a month before last month, or a regencia whose next one is already due — grey, not red
   const past = !on && (key.startsWith('m:') ? !monthLive(key.slice(2), today) : key.startsWith('r:') ? !regenciaLive(b, key.slice(2), today) : false);
   return (
-    <div className={`cl-row ${on ? 'on' : past ? 'past' : date && date < today ? 'late' : ''}`} title={past ? 'Ya pasó: queda en la historia como «sin anotación en SETENA»' : undefined}>
+    <div className={`cl-row ${on ? 'on' : past ? 'past' : date && date < today ? 'late' : ''}`} title={past ? 'Ya pasó: la del mes siguiente la reemplaza; queda en la historia como «no se hizo»' : undefined}>
       <label className="cl-check">
         <input type="checkbox" checked={on} onChange={toggle} />
         <span className="cl-box">{on && <Ic n="check" size={14} />}</span>
@@ -307,10 +307,14 @@ export function NoteBox({ value: saved, onSave, rows = 1, placeholder, className
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  // the latest text and save function, so closing the window or changing tab never loses what was typed
+  const last = useRef({ v: saved, onSave }); last.current.onSave = onSave;
+  useEffect(() => () => { if (t.current) { clearTimeout(t.current); t.current = null; last.current.onSave(last.current.v); } }, []);
   const change = (v: string) => {
     setTxt(v);
+    last.current.v = v;
     if (t.current) clearTimeout(t.current);
-    t.current = setTimeout(() => { t.current = null; onSave(v); }, 500);
+    t.current = setTimeout(() => { t.current = null; onSave(v); }, 400);
   };
   return (
     <textarea ref={area} className={`month-note ${className} ${txt ? 'has' : ''}`} rows={rows} value={txt}

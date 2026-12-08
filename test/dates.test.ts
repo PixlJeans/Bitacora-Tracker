@@ -25,9 +25,9 @@ const d = normalize({ projects: [{
 const b = d.projects[0];
 const rows = regenciaRows(b, today);
 assert.deepEqual(rows.map(r => [r.key, r.state, r.uploaded ?? r.due]), [
-  ['2027-05-14', 'future', '2027-05-14'],
+  ['2027-05-14', 'future', '2027-06-10'],   // period Dec–May, due by 10 June
   ['2026-11-14', 'soon', '2026-12-14'],
-  ['2026-05-14', 'late', '2026-05-14'],
+  ['2026-05-14', 'late', '2026-06-10'],
   [null, 'done', '2025-12-15']
 ]);
 assert.match(rows[2].note!, /bitácora de D1-0211-2023/, 'the misfiled one is pointed out on its semester');
