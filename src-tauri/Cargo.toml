@@ -1,6 +1,6 @@
 [package]
 name = "bitacora-tracker"
-version = "1.6.32"
+version = "1.6.33"
 description = "Tracking of SETENA environmental logbooks (bitácoras)"
 authors = ["Cognose"]
 edition = "2021"
