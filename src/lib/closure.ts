@@ -2,6 +2,8 @@
 // What JeanP's dad explained (2026-11-27):
 //  1. To close a project the regente makes a FINAL regencia («Informe Final Consolidado»): the same steps as any
 //     regencia (Elaboración → Firma del cliente → Subir → Nota de recibido). It goes with the «Solicitud de Cierre».
+//  1b. (v77) A note to SETENA saying the project / the works finished («nota de finalización»): read from the
+//     project's letters (`closingNotice`), or checked by hand.
 //  2. SETENA approves the closing request.
 //  3. Only then the «Garantía ambiental» (a check the state asks for while the project is active) is returned to
 //     the owner: «Devolución de garantía ambiental».
@@ -15,6 +17,7 @@ export const CLOSURE_STEPS: { id: ClosureStep; name: string; icon: string }[] = 
   { id: 'signed', name: 'Firma del cliente', icon: '🖊️' },
   { id: 'uploaded', name: 'Informe final subido a SETENA', icon: '📤' },
   { id: 'received', name: 'Nota de recibido', icon: '🧾' },
+  { id: 'notice', name: 'Nota a SETENA de que el proyecto terminó', icon: '📝' },
   { id: 'approved', name: 'Cierre aprobado por SETENA', icon: '✅' },
   { id: 'guarantee', name: 'Garantía ambiental devuelta al propietario', icon: '💵' }
 ];
@@ -24,13 +27,17 @@ const min = (a: string | null, c: string | null) => (!a ? c : !c ? a : a < c ? a
 
 /** Closure steps read from the project's PDFs. */
 export function closureFromDocs(b: Project): Partial<Record<ClosureStep, string>> {
+  // the note that the project finished: a letter (or other paper) that says so
+  let notice: string | null = null;
+  for (const [file, x] of Object.entries(b.docs ?? {})) if (x.closingNotice && x.kind !== 'setena') notice = min(notice, dateOf(file));
+  const withNotice = <T extends Partial<Record<ClosureStep, string>>>(o: T): T => (notice ? { ...o, notice } : o);
   let uploaded: string | null = null, signed: string | null = null;
   for (const [file, x] of Object.entries(b.docs ?? {})) {
     if (x.kind !== 'regencia' || !x.final) continue;
     uploaded = min(uploaded, dateOf(file));
     if (x.clientSigned) signed = min(signed, x.clientSigned);
   }
-  if (!uploaded) return {};
+  if (!uploaded) return withNotice({});
   if (signed && signed > uploaded) signed = uploaded;
   let received: string | null = null;
   for (const [file, x] of Object.entries(b.docs ?? {})) {
@@ -40,7 +47,7 @@ export function closureFromDocs(b: Project): Partial<Record<ClosureStep, string>
   const out: Partial<Record<ClosureStep, string>> = { letter: signed ?? uploaded, uploaded };
   if (signed) out.signed = signed;
   if (received) out.received = received;
-  return out;
+  return withNotice(out);
 }
 
 function addDaysISO(iso: string, n: number): string {
@@ -68,8 +75,11 @@ export const closureComplete = (b: Project) => !!closureOf(b).guarantee;
 /** What is missing next to close it (null when the guarantee is back). */
 export function closureNext(b: Project): { step: ClosureStep; text: string; wait?: boolean } | null {
   const c = closureOf(b);
+  // two things close a project: the final regencia and the note to SETENA that the project finished
+  const andNote = c.notice ? '' : ' · y la nota de que el proyecto terminó';
   if (!c.uploaded) return { step: c.signed ? 'uploaded' : c.letter ? 'signed' : 'letter',
-    text: c.signed ? 'Subir el informe final de regencia a SETENA' : c.letter ? 'Informe final: falta la firma del cliente' : 'Hacer el informe final de regencia (para cerrar)' };
+    text: (c.signed ? 'Subir el informe final de regencia a SETENA' : c.letter ? 'Informe final: falta la firma del cliente' : 'Hacer el informe final de regencia') + andNote };
+  if (!c.notice) return { step: 'notice', text: 'Enviar a SETENA la nota de que el proyecto terminó' };
   if (!c.approved) return { step: 'approved', text: 'Esperando que SETENA apruebe el cierre', wait: true };
   if (!c.guarantee) return { step: 'guarantee', text: 'Devolución de la garantía ambiental al propietario' };
   return null;

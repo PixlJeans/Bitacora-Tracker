@@ -535,8 +535,13 @@ console.log('moved / no-date OK');
     '2025-01-01_old.pdf': { kind: 'regencia', period: 'Junio - Noviembre 2024', placed: true } } };
   const c = closureOf(withPdf);
   assert.deepEqual([c.letter, c.signed, c.uploaded, c.received, c.approved, c.guarantee], ['2026-04-24', '2026-04-24', '2026-04-26', '2026-04-27', null, null]);
-  assert.equal(closureNext(withPdf)!.wait, true, 'waiting for SETENA');
-  const approved = { ...withPdf, closure: { approved: '2026-10-01' } };
+  // v77: the final regencia is not enough: the note to SETENA that the project finished is the other half
+  assert.equal(closureNext(withPdf)!.step, 'notice', 'final report uploaded: the note that the project finished is missing');
+  assert.match(closureNext(base)!.text, /y la nota de que el proyecto terminó/, 'both are pointed out from the start');
+  const withNote = { ...withPdf, docs: { ...withPdf.docs, '2026-04-28_nota1234.pdf': { kind: 'letter', closingNotice: true, placed: true } } };
+  assert.equal(closureOf(withNote).notice, '2026-04-28', 'the note is read from the documents');
+  assert.equal(closureNext(withNote)!.wait, true, 'waiting for SETENA');
+  const approved = { ...withNote, closure: { approved: '2026-10-01' } };
   assert.equal(closureNext(approved)!.step, 'guarantee');
   // SETENA closes it: Terminada, but still in closure until the guarantee is back
   const fin = { ...approved, status: 'finished' };
@@ -551,6 +556,10 @@ console.log('moved / no-date OK');
   markClosure('cz', 'uploaded', '2026-05-02');
   const b2 = getData().projects[0];
   assert.deepEqual(b2.closure, { letter: '2026-05-02', signed: '2026-05-02', uploaded: '2026-05-02' });
+  markClosure('cz', 'approved', '2026-09-01');
+  assert.equal(getData().projects[0].closure!.notice, '2026-09-01', 'approved ⇒ the note was sent');
+  markClosure('cz', 'notice', null); markClosure('cz', 'approved', null);
+  mutate(dd => { dd.projects[0].closure = { letter: '2026-05-02', signed: '2026-05-02', uploaded: '2026-05-02' }; });
   replaceAll(normalize(JSON.parse(JSON.stringify(getData()))));
   assert.deepEqual(getData().projects[0].closure, { letter: '2026-05-02', signed: '2026-05-02', uploaded: '2026-05-02' }, 'kept on restart');
   console.log('closure OK');

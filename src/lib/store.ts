@@ -126,7 +126,7 @@ function normDocs(o: any): NonNullable<Project['docs']> {
     // everything read from the PDF is kept, so nothing has to be read again after a restart
     out[k] = JSON.parse(JSON.stringify({ kind: v.kind, final: v.final ? true : undefined, ira: s(v.ira), expediente: s(v.expediente), period: s(v.period), number: s(v.number),
       project: t(v.project), place: t(v.place), lat: n(v.lat), lng: n(v.lng), noPlace: v.noPlace ? true : undefined,
-      clientSigned: iso(v.clientSigned), clientName: t(v.clientName), regenteSigned: iso(v.regenteSigned), noSig: v.noSig ? true : undefined, sigV: n(v.sigV), recV: n(v.recV),
+      clientSigned: iso(v.clientSigned), clientName: t(v.clientName), regenteSigned: iso(v.regenteSigned), noSig: v.noSig ? true : undefined, sigV: n(v.sigV), recV: n(v.recV), closingNotice: v.closingNotice ? true : undefined, closeV: n(v.closeV),
       ocr: n(v.ocr), validFrom: iso(v.validFrom), validTo: iso(v.validTo), uploadedIn: s(v.uploadedIn), misfiled: v.misfiled ? true : undefined, movedTo: s(v.movedTo), closingRejected: v.closingRejected ? true : undefined, placed: !!v.placed }));
   }
   return out;
@@ -484,7 +484,7 @@ export function markClosure(id: string, step: ClosureStep, date: string | null) 
     if (!b) return;
     const c: Closure = { ...(b.closure ?? {}), [step]: date };
     if (date) {
-      const order: ClosureStep[] = ['letter', 'signed', 'uploaded', 'received', 'approved', 'guarantee'];
+      const order: ClosureStep[] = ['letter', 'signed', 'uploaded', 'received', 'notice', 'approved', 'guarantee'];
       const auto = closureOf(b);
       // the earlier steps of the final regencia get the same date when they are still empty (not «received», optional)
       for (const s of order.slice(0, order.indexOf(step))) if (s !== 'received' && s !== 'approved' && !auto[s] && !c[s]) c[s] = date;
@@ -497,7 +497,7 @@ export function markClosure(id: string, step: ClosureStep, date: string | null) 
 function normClosure(v: unknown): Closure | undefined {
   if (!v || typeof v !== 'object') return undefined;
   const out: Closure = {};
-  for (const k of ['letter', 'signed', 'uploaded', 'received', 'approved', 'guarantee'] as ClosureStep[]) {
+  for (const k of ['letter', 'signed', 'uploaded', 'received', 'notice', 'approved', 'guarantee'] as ClosureStep[]) {
     const x = (v as any)[k];
     if (x === null) out[k] = null; else if (typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x)) out[k] = x;
   }

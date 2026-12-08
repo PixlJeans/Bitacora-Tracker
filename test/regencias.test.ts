@@ -105,4 +105,16 @@ assert.deepEqual(reportTasks(ex, '2026-11-30', '2026-11-30').overdue.filter(t =>
 // the months list shows November as history
 assert.equal(monthRows(ex.projects[0], '2026-12-08', 3).find(m => m.mk === '2026-11')!.state, 'history');
 console.log('missed month replaced by the next OK');
+
+// «Nota de finalización»: the letter telling SETENA the project finished (Solicitud de Cierre)
+const pad = ' Atentamente, Ing. Franklin Brenes, regente ambiental. Sin otro particular, me despido. '.repeat(2);
+const note1 = classifyDoc('Señores Secretaría Técnica Nacional Ambiental Presente Expediente D1-0848-2022 Por este medio les comunico la finalización de las obras del proyecto PUENTE LA GRAN VÍA' + pad, 'D1-0848-2022');
+assert.deepEqual([note1.kind, note1.closingNotice], ['letter', true]);
+const note2 = classifyDoc('Asunto: Solicitud de cierre del expediente D1-0848-2022. El proyecto ha finalizado en su totalidad.' + pad, 'D1-0848-2022');
+assert.deepEqual([note2.kind, note2.closingNotice], ['letter', true], 'a note without the usual heading, but saying so');
+const plain = classifyDoc('Señores Secretaría Técnica Nacional Ambiental Presente Expediente D1-0848-2022 Les remito el cambio de regente ambiental del proyecto' + pad, 'D1-0848-2022');
+assert.equal(plain.kind, 'letter'); assert.equal(plain.closingNotice, undefined, 'an ordinary letter is not the closing note');
+const rej = classifyDoc('De: Secretaria Tecnica Nacional Ambiental Le informamos que su solicitud de cierre no ha sido aceptada.' + pad, 'D1-0848-2022');
+assert.equal(rej.kind, 'setena', "SETENA's own answer is not the regente's note");
+console.log('closing note OK');
 process.exit(0);

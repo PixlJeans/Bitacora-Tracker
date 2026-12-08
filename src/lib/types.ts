@@ -154,7 +154,7 @@ export interface Project {
 }
 
 /** Closing a project: final regencia steps, SETENA's approval, the guarantee returned to the owner. */
-export type ClosureStep = 'letter' | 'signed' | 'uploaded' | 'received' | 'approved' | 'guarantee';
+export type ClosureStep = 'letter' | 'signed' | 'uploaded' | 'received' | 'notice' | 'approved' | 'guarantee';
 export type Closure = Partial<Record<ClosureStep, string | null>>;
 
 /** A saved overall review. */

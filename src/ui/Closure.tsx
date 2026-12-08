@@ -18,7 +18,7 @@ export function ClosureBox({ b }: { b: Project }) {
       <div className="cz-head"><b>🔒 Cierre del proyecto</b>
         <span className="muted">{next ? next.text : '✓ Cerrado: la garantía ya se devolvió. Ya se puede archivar con 📦.'}</span></div>
       <ol className="cz-steps">
-        {CLOSURE_STEPS.map((s, i) => {
+        {CLOSURE_STEPS.map(s => {
           const on = !!c[s.id], fromPdf = on && auto[s.id] === c[s.id] && !(b.closure && s.id in b.closure);
           const blocked = s.id === 'guarantee' && !c.approved;
           return (
@@ -28,7 +28,7 @@ export function ClosureBox({ b }: { b: Project }) {
                 onClick={() => { markClosure(b.id, s.id, on ? null : today); toast(on ? `${b.code}: «${s.name}» desmarcado` : `✓ ${b.code}: ${s.name}`, true); }}>
                 {on && <Ic n="check" size={11} />}
               </button>
-              <span>{s.icon} {s.name}{i === 3 ? <small className="muted"> (opcional)</small> : null}</span>
+              <span>{s.icon} {s.name}{s.id === 'received' ? <small className="muted"> (opcional)</small> : null}</span>
               {on && <input type="date" className="cz-date" value={c[s.id]!} max={today}
                 onChange={e => e.target.value && markClosure(b.id, s.id, e.target.value)} />}
               {fromPdf && <small className="muted" title="Leído del PDF del informe final">· del PDF</small>}
@@ -61,6 +61,8 @@ export function ClosureTasks({ d }: { d: AppData }) {
                 onClick={() => { markClosure(b.id, 'approved', today); toast(`✓ ${b.code}: cierre aprobado`, true); }}><span className="tk-step-box" />Ya lo aprobó</button>}
               {next!.step === 'guarantee' && <button type="button" className="tk-step" title="El cheque de la garantía ya se le devolvió al propietario"
                 onClick={() => { markClosure(b.id, 'guarantee', today); toast(`✓ ${b.code}: garantía devuelta`, true); }}><span className="tk-step-box" />Devuelta</button>}
+              {next!.step === 'notice' && <button type="button" className="tk-step" title="La nota de finalización ya se envió a SETENA"
+                onClick={() => { markClosure(b.id, 'notice', today); toast(`✓ ${b.code}: nota de finalización enviada`, true); }}><span className="tk-step-box" />Nota enviada</button>}
               {(next!.step === 'letter' || next!.step === 'signed' || next!.step === 'uploaded') && <button type="button" className="tk-step"
                 onClick={() => { markClosure(b.id, next!.step, today); toast(`✓ ${b.code}: ${label(next!.step)}`, true); }}><span className="tk-step-box" />{label(next!.step)}</button>}
             </div>

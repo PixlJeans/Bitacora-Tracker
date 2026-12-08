@@ -28,7 +28,9 @@ export interface DocInfo {
   clientName?: string;      // …and who («LAURA UREÑA ALFARO»)
   regenteSigned?: string;   // date the regente signed it
   noSig?: boolean;          // regencia read for its signatures, and none could be read
-  recV?: number;            // receipts: 1 = the quoted IRA / period were read (v77)
+  recV?: number;
+  closingNotice?: boolean;  // a letter / note telling SETENA the project (the works) finished (v77)
+  closeV?: number;          // letters: 1 = checked for that            // receipts: 1 = the quoted IRA / period were read (v77)
   sigV?: number;            // version of the signature reader that read it (2 = also from the file's signature fields, v61)
   ocr?: number;             // read with OCR (a scan): version of the OCR reader (1 = v68)
   validFrom?: string;       // garantía: «… DEL 10-07-2024 AL 10-07-2025» (only when written like that)
@@ -53,6 +55,9 @@ const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/
 const codeKey = (c: string) => c.toUpperCase().replace(/\s/g, '');
 /** The guarantee: its documents say so plainly; 93015120210010005107 is the MINAE «Garantías ambientales» account. */
 const GUARANTEE = /Garantias?\s+Ambiental(?:es)?|Garantia\s+(?:de\s+cumplimiento|EXP\b)|Carta\s+de\s+valor|(?:En)?trada\s+de\s*.alor|MINAE[-\s]*SECRETARIA\s+TECN|Otros\s*valores|Seguro\s+(?:de\s+)?caucion|93015120210010005107/i;
+
+/** «finalización de las obras», «conclusión del proyecto», «Solicitud de cierre», «el proyecto ha finalizado»… */
+const CLOSING_NOTICE = /\b(?:finalizacion|conclusion|terminacion|termino|cierre)\s+(?:tecnico\s+)?(?:de(?:l)?\s+)?(?:(?:la|las|el|los)\s+)?(?:obras?|proyecto|actividad(?:es)?|construccion|etapa constructiva|bitacora)\b|\bsolicitud\s+de\s+cierre\b|\b(?:obras?|proyecto)\s+(?:ha|han)\s+(?:finalizado|concluido|terminado)\b/i;
 
 /** «Periodo (del Informe de Regencia Ambiental) Mayo 2022 - Octubre 2023» (also «Abril - Mayo del 2022», «Septiembre 2024»). */
 const PERIOD_RE = /Peri[o]do(?: de(?:l)?)?(?: (?:Informe|la))?(?: (?:de )?Regenci(?:a|al))?(?: Ambiental)?\s*:?\s*([A-Za-z]+(?: (?:de(?:l)? )?\d{4})?\s*[-–]\s*[A-Za-z]+(?: (?:de(?:l)? )?\d{4})?|[A-Za-z]+ \d{4})/i;
@@ -105,8 +110,10 @@ export function classifyDoc(text: string, code: string): DocInfo {
     return JSON.parse(JSON.stringify(out));
   }
   // ---- letters TO SETENA ----
-  if (/Senores\s*(?:de la\s*)?Secretaria Tecnica Nacional Ambiental/i.test(head)) return exp ? { kind: 'letter', expediente: exp } : { kind: 'letter' };
-  return { kind: 'other' };
+  // (a note saying the project / the works finished: the step «Nota de finalización» of a Solicitud de Cierre)
+  const notice = CLOSING_NOTICE.test(t.slice(0, 3000)) ? { closingNotice: true } : {};
+  if (/Senores\s*(?:de la\s*)?Secretaria Tecnica Nacional Ambiental/i.test(head)) return JSON.parse(JSON.stringify({ kind: 'letter', expediente: exp, ...notice, closeV: 1 }));
+  return notice.closingNotice ? JSON.parse(JSON.stringify({ kind: 'letter', expediente: exp, ...notice, closeV: 1 })) : { kind: 'other', closeV: 1 };
 }
 
 /** «Ubicación del Proyecto» of a regencia: Provincia / Cantón / Distrito and its CRTM05 «Coordenadas». */

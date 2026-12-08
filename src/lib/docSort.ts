@@ -97,7 +97,9 @@ export async function sortDocuments(b: Project, files: { path: string }[], budge
       // v71: periods written «Período del Informe de Regencia Ambiental …» and the «Fecha declarada» signature stamp
       || (k.kind === 'regencia' && (!k.period || !k.clientSigned) && (k.sigV ?? 0) < 3))
       // v77: a receipt quotes the regencia's IRA and period (which semester SETENA received, even if never uploaded)
-      || (!!k && k.kind === 'receipt' && !k.recV);
+      || (!!k && k.kind === 'receipt' && !k.recV)
+      // v77: letters / other documents: is it the note that the project finished («Nota de finalización»)?
+      || (!!k && (k.kind === 'letter' || k.kind === 'other') && !k.closeV);
     // a scan read before OCR existed: read it again with OCR (it may be placed anew)
     const rescan = !!k && k.kind === 'notext' && !k.ocr && (budget.ocr ?? OCR_PER_RUN) > 0;
     if (k && !reread && !rescan) { relocate(f.path, m, k); continue; }
@@ -125,7 +127,7 @@ export async function sortDocuments(b: Project, files: { path: string }[], budge
     res.read++;
     if (needName && info.kind === 'regencia' && info.project) { newName = info.project; needName = false; }
     if (needPlace && info.kind === 'regencia' && info.lat !== undefined && info.lng !== undefined) { placeLl = { lat: info.lat, lng: info.lng, text: info.place ?? '' }; needPlace = false; }
-    if (k && !rescan) { found[m[3]] = { ...k, ...info, kind: k.kind, placed: k.placed, ...(k.kind === 'receipt' ? { recV: 1, ...(info.kind === 'receipt' ? {} : { ira: k.ira, period: k.period, number: k.number }) } : {}) }; relocate(f.path, m, found[m[3]]); continue; } // read again only for the name / place / signatures
+    if (k && !rescan) { found[m[3]] = { ...k, ...info, kind: k.kind, placed: k.placed, ...(k.kind === 'letter' || k.kind === 'other' ? { closeV: 1 } : {}), ...(k.kind === 'receipt' ? { recV: 1, ...(info.kind === 'receipt' ? {} : { ira: k.ira, period: k.period, number: k.number }) } : {}) }; relocate(f.path, m, found[m[3]]); continue; } // read again only for the name / place / signatures
     if (k && rescan && info.kind === 'notext') { found[name] = { ...k, ocr: 1 }; continue; } // OCR found nothing either
     res.kinds[info.kind] = (res.kinds[info.kind] ?? 0) + 1;
     found[name] = { ...info, placed: true };
